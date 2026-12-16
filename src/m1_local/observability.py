@@ -129,7 +129,12 @@ class Observability:
         self.warning = self.check_phoenix()
         provider = None
         try:
-            from phoenix.otel import HTTPSpanExporter
+            try:
+                from phoenix.otel import HTTPSpanExporter
+            except ModuleNotFoundError as exc:
+                if exc.name not in {"phoenix", "phoenix.otel"}:
+                    raise
+                from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter as HTTPSpanExporter
             from opentelemetry.sdk.resources import Resource
             from opentelemetry.sdk.trace.export import BatchSpanProcessor
             from openinference.instrumentation.langchain import LangChainInstrumentor

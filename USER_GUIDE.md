@@ -44,7 +44,21 @@ tracespider studio --demo
 
 Windows 下用 `py -3.11 -m venv .venv` 和 `.\.venv\Scripts\Activate.ps1`。激活虚拟环境后，以上命令中的 `uv run` 可省略。
 
-### 1.2 日常使用（Windows）
+### 1.2 按需安装
+
+默认安装支持 JSON、JSONL、Codex 会话和 OpenTelemetry 轨迹，包含根因定位、分析和修复建议。接入已启动的外部智能体也可以使用默认安装。只有需要在本机启动智能体、读 Parquet 文件或使用其他扩展时才需要加装组件。
+
+| 功能 | 启动命令 |
+| --- | --- |
+| 本地运行智能体、工作流、检查点重放与分支 | `uv run --extra agents tracespider studio` |
+| 浏览器自动化，包含智能体运行环境 | `uv run --extra browser tracespider studio` |
+| 连接独立的 Phoenix 服务查看历史轨迹 | `uv run --extra phoenix tracespider observe` |
+| 导入 Parquet 文件 | `uv run --extra datasets tracespider studio` |
+| 全部扩展 | `uv run --extra all tracespider studio` |
+
+浏览器任务首次使用前执行 `uv run --extra browser playwright install chromium`。多个扩展可以重复写 `--extra`，使用 pip 时可执行 `python -m pip install -e ".[agents,datasets]"`。继续使用演示数据时，在 `studio` 后添加 `--demo`。
+
+#### Windows 启动脚本
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1   # 只需一次
@@ -52,12 +66,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1   
 .\scripts\start-studio.ps1 -Demo                                                # 演示数据
 ```
 
-`install.ps1` 还会安装 Playwright 浏览器和 Phoenix 等旧工具，耗时较长。只用 Studio 时，1.1 的 `pip install -e .`
-就够了。
+`install.ps1` 默认只安装轨迹分析所需的依赖。可按需加上 `-Agents`、`-Browser`、`-Phoenix`、`-Datasets`，或用 `-Full` 安装全部组件。Windows 脚本的浏览器选项会自动安装 Chromium，Phoenix 选项会额外创建独立的服务端环境。
 
-### 1.3 使用真实模型（可选）
+### 1.3 为本地智能体配置模型（可选）
 
-Studio 和智能体都通过 OpenAI 兼容接口调用模型。
+轨迹定位和分析的模型使用第 1.1 节中的 `tracespider configure` 配置。以下设置用于执行智能体。
 
 - **OpenAI**：启动前设置 `OPENAI_API_KEY`（可选 `STUDIO_DEFAULT_MODEL`，默认 `gpt-4.1-mini`）。
 - **本地 Ollama（免费，数据不出本机）**：安装 [Ollama](https://ollama.com) 并 `ollama pull qwen3:8b`，然后在启动智能体的

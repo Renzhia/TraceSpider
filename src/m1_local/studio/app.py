@@ -23,10 +23,10 @@ from .trace_inference import TraceInference
 from .trace_longtraj import LongTrajInference
 from .connected import ConnectedService, connector_error_status
 from .connectors import CONNECTOR_KINDS, PROTOCOL_VERSION, ConnectorConflict, ConnectorError, ConnectorNotFound
-from .engine import StudioEngine
+from ..features import AGENTS_HINT, agents_available
 from .integrations import INTEGRATIONS, Launcher
 from .otlp import OTLPError, decode_request, ingest, ingest_file
-from .runtime_support import TOOLS
+from .runtime_support import TOOLS, ProviderConfig
 from .schema import WorkflowDefinition
 from .seeds import seed
 from .steps import build_steps, label_steps, span_roles
@@ -188,7 +188,16 @@ def node_catalog() -> list[dict[str, Any]]:
 def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: bool = True) -> FastAPI:
     data_dir = data_dir or Path(os.environ.get("STUDIO_DATA_DIR") or ROOT / "data" / "studio")
     store = StudioStore(data_dir / "studio.sqlite")
-    engine = StudioEngine(store, data_dir / "checkpoints.sqlite")
+    engine = None
+    if agents_available():
+        from .engine import StudioEngine
+        engine = StudioEngine(store, data_dir / "checkpoints.sqlite")
+
+    def require_engine():
+        if engine is None:
+            raise HTTPException(503, AGENTS_HINT)
+        return engine
+
     launcher = Launcher(store, f"http://127.0.0.1:{port}/v1/traces")
     connected = ConnectedService(store, studio_port=port, data_root=data_dir / "connected")
     trace_inference = TraceInference(data_dir / "htir-experiments")
@@ -199,13 +208,14 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.recovered = await engine.startup()
-        if seed_demo:
+        app.state.recovered = await engine.startup() if engine else []
+        if seed_demo and engine:
             seed(store)
         await connected.startup()
         yield
         await connected.shutdown()
-        await engine.shutdown()
+        if engine:
+            await engine.shutdown()
         store.close()
 
     app = FastAPI(title="TraceSpider | 源生-溯因", lifespan=lifespan)
@@ -237,8 +247,8 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
     # ------------------------------------------------------------------ meta
     @app.get("/api/meta")
     async def meta() -> dict[str, Any]:
-        cfg = engine.provider_config()
-        return {"csrf_token": token, "build": build, "recovered_runs": getattr(app.state, "recovered", []),
+        cfg = ProviderConfig.from_env(store.get_settings().get("provider"))
+        return {"local_execution": engine is not None, "csrf_token": token, "build": build, "recovered_runs": getattr(app.state, "recovered", []),
                 "provider": {"openai_key_configured": bool(cfg.api_key), "base_url": cfg.base_url, "default_model": cfg.default_model},
                 "otlp_endpoint": f"http://127.0.0.1:{port}/v1/traces"}
 
@@ -310,7 +320,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
         if unknown:
             raise HTTPException(422, f"unknown breakpoint nodes: {unknown}")
         try:
-            return await engine.start_run(wf, body.inputs, breakpoints=body.breakpoints, provider_override=body.provider_override)
+            return await require_engine().start_run(wf, body.inputs, breakpoints=body.breakpoints, provider_override=body.provider_override)
         except (ValidationError, ValueError) as exc:
             raise bad(exc) from exc
 
@@ -335,7 +345,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
             except (ConnectorError, ConnectorNotFound) as exc:
                 run = {**run, "connector_unavailable": str(exc)}
         parent = store.get_run(run["parent_run_id"]) if run.get("parent_run_id") else None
-        return {**run, "active": engine.is_active(run_id) or connected.is_polling(run_id), "children": store.children(run_id),
+        return {**run, "active": (engine is not None and engine.is_active(run_id)) or connected.is_polling(run_id), "children": store.children(run_id),
                 "parent": {"id": parent["id"], "status": parent["status"]} if parent else None}
 
     @app.get("/api/runs/{run_id}/spans")
@@ -692,6 +702,8 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
                     "note": "Read live from the agent's own checkpoint store. Fork edits are limited to the fields the agent declares."}
         if run["origin"] != "studio":
             return {"supported": False, "reason": "External runs are trace-only: the source process exposes no checkpoints or control interface.", "items": []}
+        if engine is None:
+            return {"supported": False, "items": [], "reason": AGENTS_HINT}
         return {"supported": True, "items": await engine.checkpoints(run_id)}
 
     async def _control(call) -> Any:
@@ -713,7 +725,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
             return await _control(lambda: connected.pause(run_id))
 
         async def call():
-            engine.request_pause(run_id)
+            require_engine().request_pause(run_id)
             return {"status": "pause_requested", "note": "takes effect before the next node starts"}
         return await _control(call)
 
@@ -721,7 +733,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
     async def resume(run_id: str) -> dict[str, Any]:
         if _is_connected(run_id):
             return await _control(lambda: connected.resume(run_id))
-        return await _control(lambda: engine.resume(run_id))
+        return await _control(lambda: require_engine().resume(run_id))
 
     @app.post("/api/runs/{run_id}/cancel", status_code=202)
     async def cancel(run_id: str) -> dict[str, Any]:
@@ -729,7 +741,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
             raise HTTPException(409, "the connected executor has no cancel operation; use Pause")
 
         async def call():
-            await engine.cancel(run_id)
+            await require_engine().cancel(run_id)
             return store.get_run(run_id)
         return await _control(call)
 
@@ -737,13 +749,13 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
     async def fork(run_id: str, body: ForkBody) -> dict[str, Any]:
         if _is_connected(run_id):
             return await _control(lambda: connected.fork(run_id, body.checkpoint_id, body.changes, relation="fork"))
-        return await _control(lambda: engine.fork(run_id, body.checkpoint_id, body.changes, relation="fork"))
+        return await _control(lambda: require_engine().fork(run_id, body.checkpoint_id, body.changes, relation="fork"))
 
     @app.post("/api/runs/{run_id}/replay", status_code=202)
     async def replay(run_id: str, body: ReplayBody) -> dict[str, Any]:
         if _is_connected(run_id):
             return await _control(lambda: connected.fork(run_id, body.checkpoint_id, {}, relation="replay"))
-        return await _control(lambda: engine.fork(run_id, body.checkpoint_id, {}, relation="replay"))
+        return await _control(lambda: require_engine().fork(run_id, body.checkpoint_id, {}, relation="replay"))
 
     @app.get("/api/runs/{a}/compare/{b}")
     async def compare(a: str, b: str) -> dict[str, Any]:
@@ -838,6 +850,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
 
     @app.post("/api/integrations/{integration_id}/launch", status_code=202)
     async def launch(integration_id: str, body: LaunchBody) -> dict[str, Any]:
+        require_engine()
         try:
             return await launcher.launch(integration_id, body.params)
         except KeyError as exc:
@@ -875,6 +888,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
 
     @app.post("/api/connectors/{connector_id}/start", status_code=202)
     async def start_connector(connector_id: str) -> dict[str, Any]:
+        require_engine()
         return await _control(lambda: connected.start_process(connector_id))
 
     @app.post("/api/connectors/{connector_id}/stop", status_code=202)

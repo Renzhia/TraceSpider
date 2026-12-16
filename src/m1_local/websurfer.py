@@ -47,7 +47,12 @@ class WebSurferSession:
             return
         if not self.settings.api_key_configured:
             raise RuntimeError("OPENAI_API_KEY is not configured; real WebSurfer cannot run")
-        from playwright.async_api import async_playwright
+        try:
+            from playwright.async_api import async_playwright
+        except ImportError as exc:
+            raise RuntimeError("Web browsing requires the browser extra and Chromium. "
+                               "Run uv run --extra browser playwright install chromium "
+                               "and restart with --extra browser.") from exc
         from autogen_ext.agents.web_surfer import MultimodalWebSurfer
         from autogen_ext.models.openai import OpenAIChatCompletionClient
 

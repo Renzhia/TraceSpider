@@ -7,7 +7,6 @@ if (-not (Test-Path -LiteralPath $Python)) { throw "Missing $Python. Run scripts
 if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
     throw "Port $Port is already listening; no existing process was stopped."
 }
-if (-not $env:OPENAI_API_KEY) { Write-Warning 'OPENAI_API_KEY is not set: agents can only use the deterministic provider.' }
 $LaunchArgs = @('-m', 'm1_local.cli', 'studio', '--port', "$Port")
 if ($DataDir) { $LaunchArgs += @('--data-dir', $DataDir) }
 if ($Demo) { $LaunchArgs += @('--demo') }  # synthetic shipping example

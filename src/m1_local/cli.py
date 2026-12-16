@@ -138,7 +138,13 @@ def main() -> None:
         return _configure()
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+    from .features import agents_available, AGENTS_HINT
+    if args.command not in {"studio", "observe", "doctor"} and not agents_available():
+        raise SystemExit(AGENTS_HINT)
     if args.command == "observe":
+        from importlib.util import find_spec
+        if not find_spec("phoenix"):
+            raise SystemExit("Use uv run --extra phoenix tracespider observe")
         import uvicorn
         from .observation_api import create_observation_app
         uvicorn.run(create_observation_app(endpoint=args.phoenix_url, directory=args.store, port=args.port, catalog_path=args.catalog),

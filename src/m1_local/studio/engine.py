@@ -11,10 +11,8 @@ import copy
 import hashlib
 import json
 import operator
-import os
 import traceback
 import uuid
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
 
@@ -23,7 +21,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from .runtime_support import (
-    DeterministicProvider, MissingCredentials, OpenAICompatibleProvider, ProviderError, TemplateError, ToolError,
+    ProviderConfig, DeterministicProvider, MissingCredentials, OpenAICompatibleProvider, ProviderError, TemplateError, ToolError,
     lookup, openai_tool_schema, render, run_tool,
 )
 from .schema import WorkflowDefinition, WorkflowNode
@@ -52,22 +50,6 @@ class NodeFailed(RuntimeError):
         super().__init__(f"{node_id}: {type(exc).__name__}: {exc}")
         self.node_id = node_id
         self.original = exc
-
-
-@dataclass
-class ProviderConfig:
-    api_key: str | None
-    base_url: str
-    default_model: str
-
-    @classmethod
-    def from_env(cls, overrides: dict[str, Any] | None = None) -> "ProviderConfig":
-        overrides = overrides or {}
-        return cls(
-            api_key=os.environ.get("OPENAI_API_KEY") or None,
-            base_url=overrides.get("base_url") or os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1",
-            default_model=overrides.get("default_model") or os.environ.get("STUDIO_DEFAULT_MODEL") or "gpt-4.1-mini",
-        )
 
 
 def _cfg(thread_id: str, checkpoint_id: str | None = None) -> dict[str, Any]:

@@ -177,7 +177,7 @@ cd frontend && npm ci && npm run build          # 产物落 web/studio/，硬刷
 
 ## 接入 mini-swe-agent
 
-需要 `jinja2 platformdirs rich aiosqlite`（Studio 的 venv 已装），以及 mini-swe-agent 的原始 checkout
+挂载外部智能体时需要先执行 `uv sync --extra agents`，并准备 mini-swe-agent 的原始 checkout
 （默认 `../HarnessFix/task_agent/mini-swe-agent`，用 `--agent-home` 可换）。
 
 ```bash

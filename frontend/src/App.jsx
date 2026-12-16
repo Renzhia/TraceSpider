@@ -31,7 +31,7 @@ const NAV = [
   { key: "integrations", label: "Integrations", icon: "plug", hidden: true },
   { key: "settings", label: "Settings", icon: "gear" },
 ];
-const DEFAULT_SECTION = "connected";
+const DEFAULT_SECTION = "traces";
 
 function showHidden() {
   try { return window.localStorage.getItem("studio.showHidden") === "1"; } catch { return false; }

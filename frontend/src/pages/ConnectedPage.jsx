@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { api, displayTraceName, duration, fmtTime, runTask } from "../api.js";
+import { api, meta, displayTraceName, duration, fmtTime, runTask } from "../api.js";
 import { Badge, Empty, ErrorBox, Field, Icon, Modal, ProviderBadge, Status } from "../components/ui.jsx";
 
 const CAP_LABEL = { checkpoint: "checkpoints", pause_resume: "pause/resume", fork: "fork", replay: "replay", retry: "retry" };
 
-function NewConnectorDialog({ onClose, onCreated }) {
+function NewConnectorDialog({ onClose, onCreated, localExecution }) {
   const [kind, setKind] = useState("m1_legacy");
-  const [mode, setMode] = useState("launch");
+  const [mode, setMode] = useState(localExecution ? "launch" : "attach");
   const [form, setForm] = useState({ name: "M1 LangGraph executor", port: 8010, model: "rule_based", base_url: "http://127.0.0.1:8000", provider_mode: "openai", token: "" });
   const sdk = kind === "studio_executor";
   const chooseKind = (k) => {
@@ -51,7 +51,7 @@ function NewConnectorDialog({ onClose, onCreated }) {
       ) : (<>
       <Field label="How is the executor started?">
         <select value={mode} onChange={(e) => setMode(e.target.value)}>
-          <option value="launch">The Studio starts it as a separate process (isolated data folder)</option>
+          <option value="launch" disabled={!localExecution}>The Studio starts it as a separate process (isolated data folder)</option>
           <option value="attach">I start it myself (e.g. m1-local serve) — attach to its URL</option>
         </select>
       </Field>
@@ -194,6 +194,8 @@ export default function ConnectedPage() {
   const [items, setItems] = useState(null);
   const [runs, setRuns] = useState([]);
   const [error, setError] = useState(null);
+  const [localExecution, setLocalExecution] = useState(false);
+  useEffect(() => { meta().then((m) => setLocalExecution(m.local_execution)).catch(setError); }, []);
   const [adding, setAdding] = useState(false);
   const load = useCallback(() => Promise.all([api("/api/connectors"), api("/api/runs?origin=connected")])
     .then(([c, r]) => { setItems(c); setRuns(r); }).catch(setError), []);
@@ -205,6 +207,7 @@ export default function ConnectedPage() {
         <button className="primary" onClick={() => setAdding(true)}><Icon name="plus" /> Connect executor</button>
       </div>
       <ErrorBox error={error} />
+      {!localExecution && <p className="muted">Attach a running agent here. To launch one locally, restart with <code>uv run --extra agents tracespider studio</code>.</p>}
       {items === null ? <div className="muted">Loading…</div> : items.length === 0 ? (
         <div className="card"><Empty title="No connected executors">Connect an M1 executor or a LangGraph agent to start debugging.</Empty></div>
       ) : (
@@ -232,7 +235,7 @@ export default function ConnectedPage() {
           </table>
         )}
       </div>
-      {adding && <NewConnectorDialog onClose={() => setAdding(false)} onCreated={() => { setAdding(false); load(); }} />}
+      {adding && <NewConnectorDialog localExecution={localExecution} onClose={() => setAdding(false)} onCreated={() => { setAdding(false); load(); }} />}
     </div>
   );
 }

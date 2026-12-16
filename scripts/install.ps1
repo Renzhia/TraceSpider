@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$PythonExe)
+param([string]$PythonExe, [switch]$Agents, [switch]$Browser, [switch]$Phoenix, [switch]$Datasets, [switch]$Full)
 
 $ErrorActionPreference = 'Stop'
 if ($env:PIP_NO_INDEX -and $env:PIP_NO_INDEX.Trim().ToLowerInvariant() -notin @('0', 'false', 'no', 'off')) {
@@ -30,17 +30,31 @@ $PythonExe = (Resolve-Path -LiteralPath $PythonExe).Path
 $Version = Invoke-CheckedPython $PythonExe @('-c', 'import sys; print(*sys.version_info[:2], 64 if sys.maxsize > 2**32 else 32, sep=chr(46))')
 if ($Version -ne '3.11.64') { throw 'Python 3.11 x64 is required.' }
 
-foreach ($EnvironmentPython in @($AppPython, $PhoenixPython)) {
+$Environments = @($AppPython)
+if ($Full -or $Phoenix) { $Environments += $PhoenixPython }
+foreach ($EnvironmentPython in $Environments) {
     if (Test-Path -LiteralPath $EnvironmentPython) {
         $Version = Invoke-CheckedPython $EnvironmentPython @('-c', 'import sys; print(*sys.version_info[:2], 64 if sys.maxsize > 2**32 else 32, sep=chr(46))')
         if ($Version -ne '3.11.64') { throw 'Existing virtual environment must use Python 3.11 x64; it has not been replaced.' }
     }
 }
 if (-not (Test-Path -LiteralPath $AppPython)) { Invoke-CheckedPython $PythonExe @('-m', 'venv', (Join-Path $ProjectRoot '.venv')) }
-if (-not (Test-Path -LiteralPath $PhoenixPython)) { Invoke-CheckedPython $PythonExe @('-m', 'venv', (Join-Path $ProjectRoot '.venv-phoenix')) }
-Invoke-CheckedPython $AppPython @('-m', 'pip', 'install', '-r', (Join-Path $ProjectRoot 'requirements-app.lock.txt'))
-Invoke-CheckedPython $AppPython @('-m', 'pip', 'install', '-e', $ProjectRoot, '--no-deps', '--no-build-isolation')
-Invoke-CheckedPython $AppPython @('-m', 'playwright', 'install', 'chromium')
-Invoke-CheckedPython $PhoenixPython @('-m', 'pip', 'install', '-r', (Join-Path $ProjectRoot 'requirements-phoenix.lock.txt'))
+$Extras = @()
+if ($Full -or $Agents) { $Extras += 'agents' }
+if ($Full -or $Browser) { $Extras += 'browser' }
+if ($Full -or $Phoenix) { $Extras += 'phoenix' }
+if ($Full -or $Datasets) { $Extras += 'datasets' }
+$Target = $ProjectRoot
+if ($Extras.Count) { $Target += '[' + ($Extras -join ',') + ']' }
+Invoke-CheckedPython $AppPython @('-m', 'pip', 'install', '-e', $Target)
 Invoke-CheckedPython $AppPython @('-m', 'pip', 'check')
-Invoke-CheckedPython $PhoenixPython @('-m', 'pip', 'check')
+if ($Full -or $Browser) {
+    Invoke-CheckedPython $AppPython @('-m', 'playwright', 'install', 'chromium')
+}
+if ($Full -or $Phoenix) {
+    if (-not (Test-Path -LiteralPath $PhoenixPython)) {
+        Invoke-CheckedPython $PythonExe @('-m', 'venv', (Join-Path $ProjectRoot '.venv-phoenix'))
+    }
+    Invoke-CheckedPython $PhoenixPython @('-m', 'pip', 'install', '-r', (Join-Path $ProjectRoot 'requirements-phoenix.lock.txt'))
+    Invoke-CheckedPython $PhoenixPython @('-m', 'pip', 'check')
+}

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib
+from importlib.util import find_spec
 import json
 import platform
 import sqlite3
@@ -15,6 +16,7 @@ from typing import Any
 import httpx
 
 from .config import Settings
+from .features import agents_available
 
 
 async def run_doctor(settings: Settings, *, online: bool = False) -> dict[str, Any]:
@@ -23,14 +25,20 @@ async def run_doctor(settings: Settings, *, online: bool = False) -> dict[str, A
     def add(name: str, status: str, detail: Any) -> None:
         checks.append({"name": name, "status": status, "detail": detail})
 
-    add("platform", "PASS" if sys.platform == "win32" else "FAIL", {
+    add("platform", "PASS" if sys.version_info[:2] == (3, 11) else "FAIL", {
         "python": sys.version.split()[0], "executable": sys.executable,
         "platform": platform.platform(), "bits": struct.calcsize("P") * 8,
     })
-    imports = [
-        "langgraph", "langgraph.checkpoint.sqlite.aio", "autogen_agentchat",
-        "autogen_ext.agents.web_surfer", "playwright.async_api", "fastapi", "phoenix.otel",
-    ]
+    imports = ["fastapi", "openai", "m1_local.studio.app", "m1_local.longtraj.integration",
+               "m1_local.harnessfix.htir", "m1_local.harnessfix.operator_registry"]
+    browser = find_spec("autogen_agentchat") is not None and find_spec("playwright") is not None
+    phoenix = find_spec("phoenix") is not None
+    if agents_available():
+        imports.extend(["langgraph.checkpoint.sqlite.aio", "m1_local.runtime"])
+    if browser:
+        imports.extend(["autogen_ext.agents.web_surfer", "playwright.async_api"])
+    if phoenix:
+        imports.append("phoenix.otel")
     failures = []
     for name in imports:
         try:
@@ -51,28 +59,36 @@ async def run_doctor(settings: Settings, *, online: bool = False) -> dict[str, A
     except Exception as exc:
         add("sqlite_write", "FAIL", f"{type(exc).__name__}: {exc}")
 
-    try:
-        from playwright.async_api import async_playwright
-        async with async_playwright() as playwright:
-            browser = await playwright.chromium.launch(headless=True)
-            version = browser.version
-            await browser.close()
-        loop_name = type(asyncio.get_running_loop()).__name__
-        add("chromium_launch", "PASS", {"browser_version": version, "event_loop": loop_name})
-    except Exception as exc:
-        add("chromium_launch", "FAIL", f"{type(exc).__name__}: {exc}")
+    if not browser:
+        add("chromium_launch", "NOT RUN", "Optional browser extra not installed.")
+    else:
+        try:
+            from playwright.async_api import async_playwright
+            async with async_playwright() as playwright:
+                browser = await playwright.chromium.launch(headless=True)
+                version = browser.version
+                await browser.close()
+            loop_name = type(asyncio.get_running_loop()).__name__
+            add("chromium_launch", "PASS", {"browser_version": version, "event_loop": loop_name})
+        except Exception as exc:
+            add("chromium_launch", "FAIL", f"{type(exc).__name__}: {exc}")
 
-    try:
-        async with httpx.AsyncClient(timeout=3) as client:
-            response = await client.get(settings.phoenix_base_url)
-            response.raise_for_status()
-        add("phoenix", "PASS", {"url": settings.phoenix_base_url, "http_status": response.status_code})
-    except Exception as exc:
-        add("phoenix", "BLOCKED", f"{type(exc).__name__}: {exc}")
+    if not phoenix:
+        add("phoenix", "NOT RUN", "Optional phoenix extra not installed.")
+    else:
+        try:
+            async with httpx.AsyncClient(timeout=3) as client:
+                response = await client.get(settings.phoenix_base_url)
+                response.raise_for_status()
+            add("phoenix", "PASS", {"url": settings.phoenix_base_url, "http_status": response.status_code})
+        except Exception as exc:
+            add("phoenix", "BLOCKED", f"{type(exc).__name__}: {exc}")
 
     if not online:
         for name in ("model_text", "model_image", "model_tool_call"):
             add(name, "NOT RUN", "Use doctor --online; maximum 3 model calls.")
+    elif not browser:
+        add("online_models", "BLOCKED", "Online WebSurfer checks require the browser extra.")
     elif not settings.api_key_configured:
         for name in ("model_text", "model_image", "model_tool_call"):
             add(name, "BLOCKED", "OPENAI_API_KEY is not configured (value was not read or printed).")

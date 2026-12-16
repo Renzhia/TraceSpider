@@ -7,7 +7,6 @@ from time import monotonic
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from phoenix.client import Client
 from pydantic import BaseModel, ConfigDict, Field
 
 from .attribution import (
@@ -240,7 +239,11 @@ class AttributionReadModel:
         self.experiment_name = experiment_name
         self.experiment_id = experiment_id
         self.cache_seconds = max(0.0, cache_seconds)
-        self._client_factory = client_factory or (lambda: Client(base_url=self.phoenix_base_url))
+        def phoenix_client():
+            from phoenix.client import Client
+            return Client(base_url=self.phoenix_base_url)
+
+        self._client_factory = client_factory or phoenix_client
         self._cache: tuple[float, _LoadedAttribution] | None = None
         self._cache_lock = Lock()
 
