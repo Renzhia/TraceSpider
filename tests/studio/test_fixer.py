@@ -132,18 +132,22 @@ def test_suggested_root_can_be_overridden(monkeypatch):
     assert str(fixer.suggested_root()) == "/tmp/agent-tree"
 
 
-def test_resolve_reports_why_nothing_is_bound(client):
+def test_resolve_reports_why_nothing_is_bound(client, tmp_path):
     """An imported run has no binding and says why; a binding to a missing directory does not count."""
     run_id = _run(client)
     state = client.get(f"/api/runs/{run_id}/harness").json()
     assert state["bound"] is False and state["origin"] == "studio" and "not a harness checkout" in state["because"]
 
-    bound = client.put(f"/api/runs/{run_id}/harness",
-                       json={"root": str(fixer.suggested_root())}).json()
-    if not fixer.suggested_root().is_dir():
-        assert bound["bound"] is False and "does not exist" in bound["because"]
-        return
+    directory = tmp_path / "agent"
+    endpoint = f"/api/runs/{run_id}/harness"
+    invalid = client.put(endpoint, json={"root": str(directory)})
+    assert invalid.status_code == 400 and "not a directory" in invalid.json()["detail"]
+    directory.mkdir()
+    bound = client.put(endpoint, json={"root": str(directory)}).json()
     assert bound["bound"] is True and bound["mode"] == "swe"
+    directory.rmdir()
+    stale = client.get(endpoint).json()
+    assert stale["bound"] is False and "does not exist" in stale["because"]
 
     cleared = client.put(f"/api/runs/{run_id}/harness", json={"root": ""}).json()
     assert cleared["bound"] is False
@@ -283,7 +287,9 @@ def test_fix_cannot_move_off_the_analysed_step(client):
 def test_fix_info_and_unknown_ids(client):
     info = client.get("/api/fix/info").json()
     assert "operators_available" in info and info["modes"] == ["swe", "gaia", "appworld"]
-    assert info["suggested_root"] and "mode" not in info      # nothing is assumed for a run here
+    root = fixer.suggested_root()
+    assert info["suggested_root"] == (str(root) if root.is_dir() else "")
+    assert "mode" not in info
     assert info["families"] >= 1 and info["defect_classes"] == 9   # /api/fix/info is not read as a task id
     assert client.get("/api/fix/fix_nothing").status_code == 404
     assert client.get("/api/runs/run_missing/fix").status_code == 404

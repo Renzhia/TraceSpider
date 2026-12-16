@@ -6,7 +6,7 @@
 | | 做什么 | 依赖 | 落点 |
 |---|---|---|---|
 | 根因定位 | 从整条轨迹里选出"引入缺陷的那一步" | LongTraj | `⚑ root cause step`（step_marks） |
-| 根因分析 | 解释这一步为什么错、系统层面缺了什么 | HarnessFix（只取确定性部分） | `⚑ root cause analysis` + 分析记录 |
+| 根因分析 | 解释这一步为什么错、系统层面缺了什么 | HarnessFix（内置确定性模块） | `⚑ root cause analysis` + 分析记录 |
 | 修复提案 | 查算子卡给方向；绑定代码目录后才写出一处改动 | HarnessFix 的 operator_registry | `Fix proposal` 面板 + 提案记录 |
 | HTIR 视图 | 把编译出的中间表示画成图，可点可筛 | 上一节同一份 `htir.json` | `#/harness/<run_id>` 页面 |
 | mini-swe-agent | 被分析的对象本身，原版挂进 Studio 跑 | mini-swe-agent 原始 checkout | 一次可回放/分支的运行 |
@@ -162,27 +162,17 @@ HTIR 默认打开 **Rule-based**。切换到 **Model-inferred** 并点击 **Run 
 
 ## 运行
 
-```bash
-python3.11 -m venv .venv && . .venv/bin/activate
-pip install -e .
-python -m m1_local.cli studio --port 8100 --demo      # --demo 打开自带演示数据
-```
-
-定位与分析需要两个外部依赖，都按目录约定放在本仓库的兄弟位置：
+[快速开始](../USER_GUIDE.md)介绍了安装方式。LongTraj 和 HarnessFix 的核心模块已内置，共享一份模型配置。从仓库根目录执行以下命令即可开始定位与分析。
 
 ```bash
-# LongTraj（定位）：提供 longtraj 包，含 AttributionEngine 与 longtraj.llm
-pip install -e ../LongTraj-Attribution
-# HarnessFix（分析）：只用 failure_analysis 下的纯 stdlib 模块，按路径 import
-#   默认 ../HarnessFix，可用 HARNESSFIX_HOME 指定
+uv run tracespider configure
+uv run tracespider studio --demo
 ```
-
-缺任何一个，Studio 照常启动，对应的按钮只报告"不可用"及原因。
 
 改过前端才需要构建：
 
 ```bash
-cd frontend && npm run build          # 产物落 web/studio/，硬刷新页面
+cd frontend && npm ci && npm run build          # 产物落 web/studio/，硬刷新页面
 ```
 
 ## 接入 mini-swe-agent
@@ -230,7 +220,7 @@ cd frontend && npm run build          # 产物落 web/studio/，硬刷新页面
 好处是同一条轨迹每次分析都在同一套设置下，两次结果才可比。
 
 可选覆盖（一般不用动）：`LONGTRAJ_CONFIG`（配置文件路径）、`LONGTRAJ_PROFILE`（`profile`）、
-`HARNESSFIX_HOME`、`ANALYZE_ARTIFACTS` / `ANALYZE_CACHE`（证据与缓存目录）、`ANALYZE_SOURCE` / `LONGTRAJ_SOURCE`（标记名）。
+`HARNESSFIX_HOME`（仅用于建议外部智能体源码位置）、`ANALYZE_ARTIFACTS` / `ANALYZE_CACHE`（证据与缓存目录）、`ANALYZE_SOURCE` / `LONGTRAJ_SOURCE`（标记名）。
 
 ## 没动的地方
 

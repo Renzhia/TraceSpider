@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Inspect LLM agent trajectories, localize failure steps and compare replays"
 requires-python = ">=3.11,<3.12"
 dependencies = [
+  "openai>=1.30",
+  "requests>=2.31",
   "langgraph==1.2.11",
   "langgraph-checkpoint-sqlite==3.1.1",
   "aiosqlite==0.22.1",

@@ -27,7 +27,7 @@ def _body(record: Record) -> str:
 
 
 def _trajectory(run_id: str, records: list[Record]):
-    from longtraj.schema import Step, Trajectory
+    from ..longtraj.schema import Step, Trajectory
 
     steps = [Step(index=i, role=_role(row), content=_body(row), name=row["agent"])
              for i, row in enumerate(records)]
@@ -148,8 +148,8 @@ class LongTrajInference(trace_inference.TraceInference):
 
     def _run(self, task: Record, records: list[Record]) -> None:
         try:
-            from longtraj.schema import FlowGraph
-            from longtraj.tracing import build_forward
+            from ..longtraj.schema import FlowGraph
+            from ..longtraj.tracing import build_forward
 
             llm = trace_inference._client_class()(config=str(localizer.config_path()), cache_dir=str(self.directory / "cache"))
             progress = _WindowProgress(llm, task, self.tasks)

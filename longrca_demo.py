@@ -9,7 +9,8 @@ The method locates the episode that first committed the surviving defect by look
 import json
 import sys
 
-from longrca_attribution import LongRCAAttributionEngine
+from m1_local.longtraj.integration import AttributionEngine
+from m1_local.studio.localizer import _locate, config_path
 
 TRAJECTORY = {
     "task_id": "demo-001",
@@ -27,18 +28,18 @@ TRAJECTORY = {
 
 
 def main() -> None:
-    engine = LongRCAAttributionEngine(config_path="config.json", cache_dir=".longrca_cache")
+    engine = AttributionEngine(config_path=str(config_path()), cache_dir=".longrca_cache")
     if len(sys.argv) > 1:
         with open(sys.argv[1], encoding="utf-8") as handle:
             trajectory = json.load(handle)
     else:
         trajectory = TRAJECTORY
 
-    result = engine.locate(trajectory, include_diagnostics=True)
-    print("critical_step_id:", result["critical_step_id"], "| confidence:", result["confidence"])
+    result, route, step = _locate(engine, trajectory)
+    print("critical_step_id:", step, "| confidence:", result["confidence"])
     print("reason:", result["reason"])
     print("usage:", result["usage"])
-    print("episodes (handoff steps):", result["diagnostics"]["handoff_steps"])
+    print("route:", route)
 
 
 if __name__ == "__main__":

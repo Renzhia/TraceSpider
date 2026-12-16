@@ -5,11 +5,11 @@ The run's numbered steps go to LongTraj's ``AttributionEngine``; the step it nam
 
 Two routes exist inside the tool, chosen by the trajectory's structure: a trajectory with the exact
 ``DiagnostAgent (-> ActionAgent)`` handoff is an episode-first problem and takes the LongRCA route,
-everything else the main pipeline. The routing is asked for explicitly — the installed
+everything else the main pipeline. The routing is asked for explicitly — the bundled
 ``integration.run`` would otherwise answer every LongRCA trajectory with the generic pipeline — and
 the route taken is reported back.
 
-LongTraj is optional: without it the Studio still runs and the endpoint says why it cannot. The model
+LongTraj is bundled. Live localization requires a model configuration. The model
 call happens on a worker thread; the request only starts the task.
 """
 from __future__ import annotations
@@ -82,12 +82,12 @@ def _trace_dir() -> Path:
 def available() -> tuple[bool, str]:
     """Is the localisation tool importable, and if not, why not."""
     try:
-        from longtraj.integration import AttributionEngine  # noqa: F401
+        from ..longtraj.integration import AttributionEngine  # noqa: F401
     except Exception as exc:  # ImportError, or a broken install
         return False, f"longtraj is not importable: {type(exc).__name__}: {exc}"
     path = config_path()
     if not path.is_file():
-        return False, f"no model config for the localiser at {path} (set LONGTRAJ_CONFIG)"
+        return False, "Run tracespider configure to connect a model."
     return True, ""
 
 
@@ -189,8 +189,8 @@ def _note(step: Any) -> str:
 
 def _locate(engine: Any, request: dict[str, Any]) -> tuple[dict[str, Any], str, Any]:
     """Run one trajectory; return its result, the route that answered it, and the chosen step's external id."""
-    from longtraj.integration import prepare_trajectory
-    from longtraj.longrca_specialized import is_longrca_trajectory, locate as locate_episode
+    from ..longtraj.integration import prepare_trajectory
+    from ..longtraj.longrca_specialized import is_longrca_trajectory, locate as locate_episode
 
     prepared = prepare_trajectory(request)
     if is_longrca_trajectory(prepared.trajectory):
@@ -206,7 +206,7 @@ def _locate(engine: Any, request: dict[str, Any]) -> tuple[dict[str, Any], str, 
 def _run_task(task: dict[str, Any], store: Any, run_id: str, steps: list[dict[str, Any]],
               request: dict[str, Any], dry_run: bool) -> None:
     try:
-        from longtraj.integration import AttributionEngine
+        from ..longtraj.integration import AttributionEngine
         engine = AttributionEngine(profile=task["profile"], config_path=str(config_path()),
                                    cache_dir=str(_cache_dir()), trace_dir=str(_trace_dir()), dry_run=dry_run)
         started = time.time()

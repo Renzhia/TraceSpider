@@ -53,8 +53,9 @@ async def _async_main(args: argparse.Namespace) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(prog="m1-local")
+    result = argparse.ArgumentParser(prog="tracespider")
     sub = result.add_subparsers(dest="command", required=True)
+    sub.add_parser("configure", help="Set up the shared model for localization, analysis and repair")
     doctor = sub.add_parser("doctor", help="Run offline checks; --online adds exactly 3 model calls")
     doctor.add_argument("--online", action="store_true")
     run = sub.add_parser("run")
@@ -107,8 +108,34 @@ def _demo_data_dir(target: Path | None) -> Path:
     return target
 
 
+def _configure() -> None:
+    import os
+    from getpass import getpass
+    from urllib.parse import urlsplit
+    from .studio.localizer import config_path
+
+    path = config_path()
+    if path.exists():
+        raise SystemExit(f"Existing configuration kept. Edit {path} to change models.")
+    base = input("API base URL [https://api.openai.com/v1]: ").strip() or "https://api.openai.com/v1"
+    base = base.rstrip("/").removesuffix("/chat/completions")
+    url = urlsplit(base)
+    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.query or url.fragment:
+        raise SystemExit("Enter an HTTP(S) API base URL without credentials or query parameters.")
+    model = input("Model [gpt-5.1]: ").strip() or "gpt-5.1"
+    key = getpass("API key (hidden): ").strip()
+    if not key:
+        raise SystemExit("No key entered. No file written.")
+    config = {"base_url": base, "model_name": model, "api_key": key}
+    with open(path, "x", encoding="utf-8", opener=lambda name, flags: os.open(name, flags, 0o600)) as out:
+        json.dump(config, out, indent=2)
+    print("Configuration saved. Start with tracespider studio --demo")
+
+
 def main() -> None:
     args = parser().parse_args()
+    if args.command == "configure":
+        return _configure()
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
     if args.command == "observe":
@@ -123,6 +150,7 @@ def main() -> None:
         data_dir = args.data_dir
         if args.demo:
             data_dir = _demo_data_dir(data_dir)
+            print(f"Open the demo at http://127.0.0.1:{args.port}/#/traces", flush=True)
         uvicorn.run(create_studio_app(data_dir, port=args.port), host="127.0.0.1", port=args.port,
                     workers=1, reload=False, loop="asyncio", access_log=False)
         return

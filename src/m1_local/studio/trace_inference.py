@@ -65,7 +65,7 @@ class Candidate:
 
 
 def _client_class():
-    from longtraj.llm import LLM
+    from ..longtraj.llm import LLM
 
     return LLM
 
@@ -73,11 +73,11 @@ def _client_class():
 def _model_settings() -> tuple[str, str | None]:
     model = localizer._config_value("model_name") or localizer._config_value("model")
     if not localizer.config_path().is_file():
-        return model, "Configure the root-cause analysis model to run inference."
+        return model, "Run tracespider configure to connect a model."
     try:
         _client_class()
     except ImportError:
-        return model, "Install LongTraj to run inference."
+        return model, "Bundled LongTraj could not load. Check the TraceSpider installation."
     return model, None
 
 

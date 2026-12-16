@@ -76,12 +76,12 @@ def available() -> tuple[bool, str]:
     if not ok:
         return False, reason
     try:
-        from longtraj.llm import LLM  # noqa: F401
+        from ..longtraj.llm import LLM  # noqa: F401
     except Exception as exc:
         return False, f"longtraj.llm is not importable: {type(exc).__name__}: {exc}"
     path = localizer.config_path()
     if not path.is_file():
-        return False, f"no model config for the proposal at {path} (set LONGTRAJ_CONFIG)"
+        return False, "Run tracespider configure to connect a model."
     return True, ""
 
 
@@ -105,7 +105,7 @@ def resolve(store: Any, run: dict[str, Any]) -> dict[str, Any]:
     """
     binding = store.harness(run["id"])
     state: dict[str, Any] = {"origin": run.get("origin"), "integration": run.get("integration"),
-                             "modes": list(MODES), "suggested_root": str(suggested_root()),
+                             "modes": list(MODES), "suggested_root": str(suggested_root()) if suggested_root().is_dir() else "",
                              "mode": None, "root": None, "note": "", "bound": False}
     if not binding:
         return {**state, "because": f"{_provenance(run)} — bind a code directory to allow a concrete edit"}
@@ -126,7 +126,7 @@ def describe() -> dict[str, Any]:
             "reason": reason or table_reason,
             "model": localizer._config_value("model_name") or localizer._config_value("model"),
             "max_tokens": localizer._config_value("max_tokens"),
-            "modes": list(MODES), "suggested_root": str(suggested_root()),
+            "modes": list(MODES), "suggested_root": str(suggested_root()) if suggested_root().is_dir() else "",
             "families": len(module.OPERATOR_FAMILIES) if module else 0,
             "defect_classes": len(module.DEFECT_CLASSES) if module else 0,
             "default_source": SOURCE}
@@ -490,7 +490,7 @@ def _run_task(task: dict[str, Any], store: Any, run_id: str, steps: list[dict[st
               task_text: str, run_status: str, dry_run: bool, card: dict[str, Any],
               analysis: dict[str, Any], analysis_task_id: str) -> None:
     try:
-        from longtraj.llm import LLM
+        from ..longtraj.llm import LLM
         started = time.time()
         artifacts = analyzer.export_artifacts(run_id, steps, task_text, run_status)
         anchor = int(analysis["responsible_step"])

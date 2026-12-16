@@ -1,31 +1,48 @@
-# TraceSpider · 源生·溯因使用说明
+# 源生-溯因使用说明
 
-源生·溯因是一个本地运行的智能体调试工作台。它可以接入正在运行的 LangGraph 智能体，查看每一次运行的结构、
-时间线、span 和编号步骤（Steps），并从任一检查点重放（replay）或修改后分支（fork），再把分支与原运行对比。
-别处产生的运行记录（OpenTelemetry trace、Codex 会话）也可以导入查看。
+[English](README.md)
 
-所有程序只监听本机 `127.0.0.1`，数据保存在本地 SQLite 文件里。
-
----
+源生-溯因是一款本地运行的智能体轨迹分析工具。导入一次失败的运行记录，定位最早引入错误的步骤，沿着消息和工具调用核对原因，再查看修复建议。接入支持检查点的智能体后，还可以修改某一步，重放并对比两次运行。
 
 ## 1. 部署
 
-### 1.1 最快：看预置的演示数据（任意系统，不需要模型 key，不需要 Node.js）
+### 1.1 先看一个完整示例
 
-需要 Python 3.11 和 Git。
+安装 [uv](https://docs.astral.sh/uv/) 和 Git 后运行以下命令。首次启动会准备 Python 3.11 和依赖。查看演示无需模型密钥。
 
 ```bash
 git clone https://github.com/Renzhia/TraceSpider.git
 cd TraceSpider
-python3.11 -m venv .venv                 # Windows: py -3.11 -m venv .venv
-. .venv/bin/activate                     # Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -e .
-python -m m1_local.cli studio --demo
+uv run --locked tracespider studio --demo
 ```
 
 打开 [External traces](http://127.0.0.1:8100/#/traces)，选择运费示例，进入 **Steps**。第 2 步的规则包含 50 美元，第 3 步却用了严格大于。第 5 步的错误答复来自这一处判断。
 
 首次使用 `--demo` 时，应用将合成示例导入 `data/studio-demo/`。以后启动时保留更改。去掉 `--demo` 即可使用独立的 `data/studio/`。模型定位与分析的配置见[根因指南](docs/root-cause.md)。
+
+#### 开启自动定位
+
+定位引擎 LongTraj 和分析模块 HarnessFix 已内置。按 Ctrl+C 停止演示，在仓库目录执行以下命令。
+
+```bash
+uv run tracespider configure
+uv run tracespider studio --demo
+```
+
+按提示输入模型服务地址、模型名和密钥。已存在的 `config.json` 会保留。打开示例的 **Steps**，点击 **Locate root cause step**。定位完成后，左侧列表会自动选中预测步骤。查看分析时可以沿证据链逐步核对。绑定对应的智能体源码目录后，可以获得文件级修复建议。
+
+服务只监听本机，轨迹保存在本地。模型功能会向所选服务发送轨迹内容，生成修复建议时也可能发送源码片段。请先检查并脱敏。
+
+#### 使用已有的 Python 3.11 环境
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+tracespider studio --demo
+```
+
+Windows 下用 `py -3.11 -m venv .venv` 和 `.\.venv\Scripts\Activate.ps1`。激活虚拟环境后，以上命令中的 `uv run` 可省略。
 
 ### 1.2 日常使用（Windows）
 

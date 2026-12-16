@@ -79,7 +79,7 @@ export default function App() {
       <aside className="sidebar">
         <div className="brand">
           <img src="/favicon.svg" alt="" width="26" height="26" />
-          <strong title="源生·溯因">TraceSpider</strong>
+          <strong title="源生-溯因">TraceSpider</strong>
         </div>
         <nav>
           {NAV.filter((item) => !item.hidden || showHidden() || item.key === activeKey).map((item) => (

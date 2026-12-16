@@ -208,7 +208,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
         await engine.shutdown()
         store.close()
 
-    app = FastAPI(title="TraceSpider · 源生·溯因", lifespan=lifespan)
+    app = FastAPI(title="TraceSpider | 源生-溯因", lifespan=lifespan)
     app.state.store, app.state.engine, app.state.launcher, app.state.connected = store, engine, launcher, connected
 
     @app.middleware("http")

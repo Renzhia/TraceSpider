@@ -2,7 +2,6 @@ import json
 import re
 import time
 
-import pytest
 from fastapi.testclient import TestClient
 
 from m1_local.studio import app as app_module, trace_inference
@@ -62,7 +61,6 @@ def test_longtraj_import_preserves_types_and_positional_edges_across_restarts(tm
 
 
 def test_longtraj_run_uses_native_windows_and_leaves_native_links_unfiltered(tmp_path, monkeypatch):
-    pytest.importorskip("longtraj.tracing")
     config = tmp_path / "model.json"
     config.write_text(json.dumps({"model_name": "test-longtraj"}))
     monkeypatch.setenv("LONGTRAJ_CONFIG", str(config))

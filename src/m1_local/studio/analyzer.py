@@ -26,7 +26,6 @@ import io
 import json
 import os
 import re
-import sys
 import threading
 import time
 from contextlib import redirect_stdout
@@ -65,28 +64,17 @@ FOCUS_CONTEXT = 2                          # neighbour steps shown on each side 
 # --------------------------------------------------------------------------- configuration
 
 def harnessfix_home() -> Path:
-    """The HarnessFix checkout this bridge imports its deterministic analysis parts from."""
+    """Optional checkout used only to suggest a mini-swe-agent source directory."""
     return Path(os.environ.get("HARNESSFIX_HOME") or (ROOT.parent / "HarnessFix"))
 
 
 def harnessfix_import(module: str = "htir"):
-    """Make ``failure_analysis.<module>`` importable. Returns (module, error).
-
-    HarnessFix ships no packaging file, so the checkout root has to go on ``sys.path``; the
-    bridge modules each need a different part of it (``htir`` for the representation,
-    ``operator_registry`` for the repair vocabulary).
-    """
-    home = harnessfix_home()
-    if not (home / "failure_analysis" / "htir.py").is_file():
-        return None, f"HarnessFix not found at {home} (set HARNESSFIX_HOME)"
-    root = str(home)
-    if root not in sys.path:
-        sys.path.insert(0, root)
+    """Load the bundled analysis modules without modifying the Python search path."""
     try:
-        loaded = importlib.import_module(f"failure_analysis.{module}")
+        loaded = importlib.import_module(f"..harnessfix.{module}", __package__)
         return loaded, ""
     except Exception as exc:
-        return None, f"failure_analysis.{module} is not importable: {type(exc).__name__}: {exc}"
+        return None, f"harnessfix.{module} is not importable: {type(exc).__name__}: {exc}"
 
 
 _import_harnessfix = harnessfix_import  # historical name, kept for the call sites below
@@ -98,12 +86,12 @@ def available() -> tuple[bool, str]:
     if module is None:
         return False, reason
     try:
-        from longtraj.llm import LLM  # noqa: F401
+        from ..longtraj.llm import LLM  # noqa: F401
     except Exception as exc:
         return False, f"longtraj.llm is not importable: {type(exc).__name__}: {exc}"
     path = localizer.config_path()
     if not path.is_file():
-        return False, f"no model config for the analysis at {path} (set LONGTRAJ_CONFIG)"
+        return False, "Run tracespider configure to connect a model."
     return True, ""
 
 
@@ -230,7 +218,7 @@ def export_artifacts(run_id: str, steps: list[dict[str, Any]], task_description:
 
 def _trajectory_summary(traj_path: Path) -> str:
     """The same bounded summary the analysis agent produces with ``extract_traj_summary.py``."""
-    from failure_analysis.extract_traj_summary import main as summarize
+    from ..harnessfix.extract_traj_summary import main as summarize
     buffer = io.StringIO()
     with redirect_stdout(buffer):
         summarize(str(traj_path), full=False, char_limit=MAX_SUMMARY_CHARS)
@@ -242,8 +230,8 @@ def _trajectory_summary(traj_path: Path) -> str:
 def _htir_projection(htir_path: Path, step_limit: int | None = None) -> str:
     """The same bounded HTIR projection the analysis agent produces with ``print_htir_compact.py``.
     ``step_limit`` narrows it for callers that only need the anchor neighbourhood."""
-    from failure_analysis.print_htir_compact import build_compact_bundle
-    from failure_analysis.print_htir_compact import _clip
+    from ..harnessfix.print_htir_compact import build_compact_bundle
+    from ..harnessfix.print_htir_compact import _clip
     bundle = json.loads(htir_path.read_text(encoding="utf-8", errors="replace"))
     text = json.dumps(_clip(build_compact_bundle(bundle, step_limit or HTIR_STEP_LIMIT)), ensure_ascii=False, indent=1)
     return text[:MAX_HTIR_CHARS - 80] + "\n... [compact HTIR output truncated]\n" \
@@ -591,7 +579,7 @@ def _note(result: dict[str, Any]) -> str:
 def _run_task(task: dict[str, Any], store: Any, run_id: str, steps: list[dict[str, Any]],
               task_text: str, run_status: str, dry_run: bool, anchor: int | None) -> None:
     try:
-        from longtraj.llm import LLM
+        from ..longtraj.llm import LLM
         started = time.time()
         artifacts = export_artifacts(run_id, steps, task_text, run_status)
         hints = attribution_hint(store.step_marks(run_id))
