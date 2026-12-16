@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本地历史观测 · M1 Local Lab</title>
+<link rel="icon" href="/static/observation-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/observation.css">
+<script src="/static/observation.js" defer></script></head>
+<body class="observation">
+<header class="obs-header"><div><p class="eyebrow">M1 LOCAL LAB</p><h1>外部轨迹 · 本地观测</h1>
+<p id="mode">正在检查模式…</p><p id="build" class="obs-build"></p></div><div><p id="health" role="status">正在连接本地 Phoenix…</p>
+<button id="refresh" class="button secondary">刷新连接与记录</button>
+<a id="execution" class="button secondary" href="/execution" hidden>本地任务执行（可能计费）</a></div></header>
+<main class="obs-layout">
+<aside><section class="card"><h2>导入已有历史</h2><p>只读取本机已准备的白名单样本。不执行其中的任务、代码、URL 或附件。</p>
+<label for="sample">选择样本</label><select id="sample"></select>
+<details><summary>如何接入更多本地记录？</summary><p>支持 Who&amp;When 单条 JSON、TraceElephant 元数据与步骤 JSON 对。由本机启动者通过 --catalog 指定样本清单，数据限定在 data/external 内；重启后出现在列表。网页不能读取任意路径。清单中的版本是提供者声明，预览会计算实际文件哈希。</p></details>
+<button id="preview" class="button secondary">预览与校验</button>
+<div id="preview-result" aria-live="polite"></div>
+<button id="import" class="button primary" disabled>确认导入 / 核对已有记录</button></section>
+<section class="card"><h2>历史轨迹</h2><p id="list-note"></p><div id="imports"></div></section></aside>
+<section><p id="error" role="alert" hidden></p><p id="progress" role="status"></p>
+<section id="empty" class="card"><h2>选择一条历史轨迹</h2><p>导入的是第三方智能体已产生的记录。本项目未执行外部任务。</p>
+<p>仅可查看历史，无法重新执行：这些记录没有可执行 checkpoint。</p></section>
+<section id="trace" class="card" hidden><h2 id="trace-title"></h2><p id="trace-task"></p><p id="trace-status"></p>
+<p class="obs-warning">历史导入 · 非本项目执行。仅可查看历史，无法重新执行。源记录缺失的字段不会由模型补写。</p>
+<p id="trace-time"></p><p id="trace-counts"></p><p id="trace-identity"></p>
+<button id="copy-trace" class="button secondary">复制 Trace ID</button>
+<a id="trace-link" class="button primary" target="_blank" rel="noopener noreferrer" hidden>打开本条 Phoenix Trace</a>
+<a id="project" class="button secondary" target="_blank" rel="noopener noreferrer" hidden>打开对应 Phoenix Project</a>
+<p>若从 Project 查找：点击 Last 7 Days → Custom，清除起止时间，再点 Apply，显示 All Time 后按 Trace ID 筛选。未知时间使用 2000-01-01 UTC 展示占位；Phoenix 显示的零宽度或汇总 $0 不代表真实耗时、费用为零。</p>
+<details><summary>来源文件、版本与完整性说明</summary><pre id="provenance"></pre></details>
+<button id="metadata" class="button secondary">读取脱敏源元数据（含数据集标签，非异常判断）</button><div id="metadata-content"></div>
+<h3>步骤列表</h3><p>消息不是模型调用；分组父 Span 由导入器生成，不代表原始调用关系。</p>
+<div id="steps"></div><button id="more" class="button secondary" hidden>加载更多步骤</button></section>
+<section id="step-detail" class="card" hidden><h2 id="step-title"></h2><p id="step-source"></p><p id="step-note"></p><div id="step-content"></div></section>
+</section></main></body></html>

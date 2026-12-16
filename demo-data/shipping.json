@@ -1,0 +1,15 @@
+{
+  "origin_system": "TraceSpider demo",
+  "question_ID": "shipping-threshold",
+  "question": "Does an order of exactly $50 qualify for free shipping?",
+  "history": [
+    {"step": 1, "role": "assistant", "name": "Planner", "content": "Check the store policy and evaluate the order total."},
+    {"step": 2, "role": "tool", "name": "Policy", "content": "Standard shipping is free for orders of $50 or more."},
+    {"step": 3, "role": "assistant", "name": "Calculator", "content": "Check whether 50 > 50."},
+    {"step": 4, "role": "tool", "name": "Evaluator", "content": "False"},
+    {"step": 5, "role": "assistant", "name": "Support", "content": "This order does not qualify for free shipping."}
+  ],
+  "mistake_agent": "Calculator",
+  "mistake_step": 3,
+  "mistake_reason": "The policy includes $50. The check must use >= instead of >."
+}

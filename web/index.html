@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>本地 Magentic-One 控制台</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到主要内容</a>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">M1</span>
+      <div><h1>本地 Magentic-One 控制台</h1><p>LangGraph · Official WebSurfer · Phoenix</p></div>
+    </div>
+    <div class="topbar-actions">
+      <div class="top-trace" title="当前选中运行的 Phoenix trace ID">
+        <span>Trace</span><code id="top-trace-id">未选择</code><button id="copy-top-trace" type="button" disabled>复制</button>
+      </div>
+      <div class="health-group" aria-label="服务健康状态">
+        <span id="app-health" class="health-chip is-loading"><span class="health-dot"></span>应用检查中</span>
+        <span id="phoenix-health" class="health-chip is-loading"><span class="health-dot"></span>Phoenix 检查中</span>
+      </div>
+      <a id="phoenix-link" class="button secondary" target="_blank" rel="noopener noreferrer">打开 Phoenix</a>
+    </div>
+  </header>
+
+  <nav class="primary-tabs" role="tablist" aria-label="控制台主视图">
+    <button id="tab-runs-main" class="primary-tab is-active" role="tab" aria-selected="true" aria-controls="panel-runs-main" tabindex="0">任务运行</button>
+    <button id="tab-attribution-main" class="primary-tab" role="tab" aria-selected="false" aria-controls="panel-attribution-main" tabindex="-1" hidden>错误归因（研究入口）</button>
+    <a class="button secondary" href="/">历史观测</a>
+  </nav>
+
+  <div id="panel-runs-main" class="app-shell" role="tabpanel" aria-labelledby="tab-runs-main">
+    <aside class="sidebar" aria-label="任务与历史运行">
+      <div class="sidebar-head">
+        <div><p class="eyebrow">工作区</p><h2>运行记录</h2></div>
+        <button id="refresh-runs" class="icon-button" type="button" title="刷新运行列表" aria-label="刷新运行列表">↻</button>
+      </div>
+      <button id="new-task" class="button primary wide" type="button">＋ 新建任务</button>
+      <div id="runs-status" class="list-status" role="status">正在加载运行记录…</div>
+      <div id="runs-list" class="run-list" aria-live="polite"></div>
+    </aside>
+
+    <main id="main-content" class="workspace">
+      <section id="composer" class="card composer-card" aria-labelledby="composer-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">任务</p><h2 id="composer-title">新建任务</h2></div>
+          <span class="cost-note">可能调用模型并产生费用</span>
+        </div>
+        <form id="task-form">
+          <label for="task-input">任务描述</label>
+          <textarea id="task-input" rows="4" maxlength="20000" required placeholder="例如：读取允许的 CSV 文件并总结关键事实"></textarea>
+          <label for="files-input">允许读取的文件 <span class="field-hint">可选，多个绝对路径用逗号分隔</span></label>
+          <input id="files-input" type="text" autocomplete="off" placeholder="C:\projects\TraceSpider\datasets\sample.csv">
+          <div class="form-actions">
+            <span id="task-validation" class="validation" role="alert"></span>
+            <button id="start-run" class="button primary" type="submit"><span class="button-label">开始运行</span></button>
+          </div>
+        </form>
+      </section>
+
+      <section id="empty-selection" class="card empty-state">
+        <div class="empty-icon" aria-hidden="true">◎</div>
+        <h2>选择一个运行查看详情</h2>
+        <p>可以从左侧选择历史记录，或创建一个新任务。</p>
+      </section>
+
+      <div id="run-view" class="run-view" hidden>
+        <section class="card run-overview">
+          <div class="run-heading">
+            <div class="run-title-wrap">
+              <p class="eyebrow">当前运行</p>
+              <h2 id="run-title">—</h2>
+              <div id="lineage" class="lineage"></div>
+            </div>
+            <div class="run-controls" aria-label="运行控制">
+              <button id="pause-run" class="button secondary" type="button" disabled>暂停</button>
+              <button id="resume-run" class="button secondary" type="button" disabled>恢复</button>
+              <button id="replay-run" class="button secondary" type="button" disabled>回放</button>
+              <button id="fork-run" class="button secondary" type="button" disabled>分叉</button>
+            </div>
+          </div>
+
+          <div class="status-grid">
+            <div class="metric"><span>运行状态</span><strong id="run-status">—</strong></div>
+            <div class="metric"><span>当前节点</span><strong id="current-node">—</strong></div>
+            <div class="metric"><span>步骤</span><strong id="step-count">0</strong></div>
+            <div class="metric"><span>最近更新</span><strong id="updated-at">—</strong></div>
+          </div>
+
+          <div class="trace-row">
+            <span class="trace-label">Trace ID</span>
+            <code id="trace-id">等待首个 checkpoint…</code>
+            <button id="copy-trace" class="text-button" type="button" disabled>复制</button>
+            <span id="stream-status" class="stream-chip is-idle">未连接</span>
+            <button id="retry-stream" class="text-button" type="button" hidden>重试事件流</button>
+          </div>
+
+          <div id="action-help" class="action-help">请先选择一个非终结 checkpoint，才能回放或分叉。</div>
+        </section>
+
+        <section class="card flow-card" aria-labelledby="flow-title">
+          <div class="section-heading compact"><div><p class="eyebrow">流程</p><h2 id="flow-title">执行路径</h2></div><span id="worker-name" class="muted">Worker 按任务动态选择</span></div>
+          <div id="flow" class="flow" aria-label="LangGraph 执行流程">
+            <div class="flow-node" data-flow-node="planner"><span class="flow-index">1</span><strong>Planner</strong><small>规划与任务账本</small></div>
+            <span class="flow-arrow" aria-hidden="true">→</span>
+            <div class="flow-node" data-flow-node="orchestrator"><span class="flow-index">2</span><strong>Orchestrator</strong><small>调度与进度判断</small></div>
+            <span class="flow-arrow" aria-hidden="true">→</span>
+            <div class="flow-node worker" data-flow-node="worker"><span class="flow-index">3</span><strong>Worker</strong><small id="worker-detail">WebSurfer / File / Coder</small></div>
+            <span class="flow-arrow" aria-hidden="true">→</span>
+            <div class="flow-node" data-flow-node="finalizer"><span class="flow-index">4</span><strong>Finalizer</strong><small>基于证据形成结论</small></div>
+          </div>
+        </section>
+
+        <section id="problem-panel" class="problem-panel" hidden aria-live="polite"></section>
+
+        <section class="card output-card" aria-labelledby="output-title">
+          <div class="section-heading compact">
+            <div><p class="eyebrow">结果</p><h2 id="output-title">最终答案或当前输出</h2></div>
+            <button id="copy-output" class="text-button" type="button">复制输出</button>
+          </div>
+          <pre id="output" class="output-text">尚无输出。</pre>
+        </section>
+
+        <section class="card details-card">
+          <div class="tabs" role="tablist" aria-label="运行详情">
+            <button id="tab-events" class="tab is-active" role="tab" aria-selected="true" aria-controls="panel-events" tabindex="0">事件 <span id="event-count" class="count">0</span></button>
+            <button id="tab-evidence" class="tab" role="tab" aria-selected="false" aria-controls="panel-evidence" tabindex="-1">证据 <span id="evidence-count" class="count">0</span></button>
+            <button id="tab-checkpoints" class="tab" role="tab" aria-selected="false" aria-controls="panel-checkpoints" tabindex="-1">Checkpoint <span id="checkpoint-count" class="count">0</span></button>
+            <button id="tab-state" class="tab" role="tab" aria-selected="false" aria-controls="panel-state" tabindex="-1">State</button>
+          </div>
+
+          <div id="panel-events" class="tab-panel" role="tabpanel" aria-labelledby="tab-events">
+            <div id="events-empty" class="panel-empty">暂无事件。</div>
+            <ol id="events-list" class="event-list"></ol>
+          </div>
+
+          <div id="panel-evidence" class="tab-panel" role="tabpanel" aria-labelledby="tab-evidence" hidden>
+            <div class="evidence-grid">
+              <div><h3>引用</h3><div id="citations" class="link-list"></div></div>
+              <div><h3>截图与产物</h3><div id="artifacts" class="artifact-grid"></div></div>
+            </div>
+          </div>
+
+          <div id="panel-checkpoints" class="tab-panel" role="tabpanel" aria-labelledby="tab-checkpoints" hidden>
+            <div class="checkpoint-layout">
+              <div id="checkpoint-list" class="checkpoint-list"></div>
+              <div class="checkpoint-inspector">
+                <div class="inspector-head"><h3>Checkpoint 详情</h3><button id="copy-checkpoint" class="text-button" type="button" disabled>复制 ID</button></div>
+                <div id="checkpoint-detail" class="panel-empty">选择左侧 checkpoint 查看详情。</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-state" class="tab-panel" role="tabpanel" aria-labelledby="tab-state" hidden>
+            <div class="state-toolbar"><p>完整状态只读展示，模型内容已按文本转义。</p><button id="copy-state" class="button secondary small" type="button">复制 JSON</button></div>
+            <details><summary>展开完整 State JSON</summary><pre id="state-json" class="state-json">{}</pre></details>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <main id="panel-attribution-main" class="attribution-workspace" role="tabpanel" aria-labelledby="tab-attribution-main" hidden>
+    <section id="attribution-loading" class="card attribution-state" role="status">正在从 Phoenix 读取错误归因结果…</section>
+    <section id="attribution-error" class="card attribution-state is-error" role="alert" hidden>
+      <h2>错误归因结果暂不可用</h2>
+      <p id="attribution-error-message">请确认 Phoenix 和归因 Experiment 可用。</p>
+      <button id="retry-attribution" class="button secondary" type="button">重新加载</button>
+    </section>
+
+    <div id="attribution-content" class="attribution-content" hidden>
+      <section class="card attribution-overview" aria-labelledby="attribution-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">Imported historical · 只读</p><h2 id="attribution-title">错误归因概览</h2></div>
+          <div class="attribution-actions">
+            <button id="copy-experiment-id" class="button secondary small" type="button">复制 Experiment ID</button>
+            <a id="attribution-phoenix-link" class="button secondary small" target="_blank" rel="noopener noreferrer">在 Phoenix 中查看</a>
+          </div>
+        </div>
+        <div class="attribution-summary-grid">
+          <div class="metric"><span>Dataset</span><strong id="attribution-dataset">—</strong></div>
+          <div class="metric"><span>Experiment</span><strong id="attribution-experiment">—</strong></div>
+          <div class="metric"><span>样本 / 方法</span><strong id="attribution-counts">—</strong></div>
+          <div class="metric"><span>Phoenix</span><strong id="attribution-phoenix-status">—</strong></div>
+        </div>
+        <p class="attribution-disclaimer"><strong>基线说明：</strong><span id="attribution-disclaimer">本结果仅为基线管线验证，不代表算法有效。</span></p>
+      </section>
+
+      <section class="card attribution-metrics" aria-labelledby="attribution-metrics-title">
+        <div class="section-heading compact"><div><p class="eyebrow">Metrics</p><h2 id="attribution-metrics-title">方法指标</h2></div><span class="muted">— 表示不可评价，不按 0 计分</span></div>
+        <div class="table-scroll" tabindex="0" aria-label="归因方法指标表，可横向滚动">
+          <table>
+            <thead><tr><th>方法</th><th>Agent 命中</th><th>Step 命中</th><th>Joint 命中</th><th>Mean step distance</th><th>Coverage</th><th>有效分母</th></tr></thead>
+            <tbody id="attribution-metrics-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card attribution-browser" aria-labelledby="attribution-cases-title">
+        <div class="section-heading compact"><div><p class="eyebrow">Cases</p><h2 id="attribution-cases-title">样本筛选与详情</h2></div><span id="attribution-case-count" class="muted">0 条</span></div>
+        <form id="attribution-filters" class="attribution-filters" aria-label="错误归因筛选">
+          <label>数据源<select id="attribution-source-filter"><option value="">全部</option><option value="Who&When">Who&amp;When</option><option value="TraceElephant">TraceElephant</option></select></label>
+          <label>归因方法<select id="attribution-method-filter"><option value="">全部</option><option value="last_active_agent">last_active_agent</option><option value="first_explicit_error">first_explicit_error</option><option value="rule_based">rule_based</option></select></label>
+          <label>结果状态<select id="attribution-status-filter"><option value="">全部</option><option value="correct">正确</option><option value="agent_error">Agent 错误</option><option value="step_error">Step 错误</option><option value="joint_error">Agent + Step 错误</option><option value="abstain">Abstain</option><option value="unscorable">不可评价</option></select></label>
+          <label>截断状态<select id="attribution-truncated-filter"><option value="">全部</option><option value="true">已截断</option><option value="false">未截断</option></select></label>
+          <button id="reset-attribution-filters" class="button secondary" type="button">重置筛选</button>
+        </form>
+
+        <div id="attribution-cases-loading" class="panel-empty" role="status" hidden>正在加载样本…</div>
+        <div id="attribution-cases-error" class="panel-empty is-error" role="alert" hidden></div>
+        <div id="attribution-cases-empty" class="panel-empty" hidden>当前筛选没有结果，请调整条件。</div>
+        <div id="attribution-cases-table" class="table-scroll" tabindex="0" aria-label="归因样本表，可横向滚动">
+          <table>
+            <thead><tr><th>Case</th><th>来源</th><th>方法</th><th>预测 Agent / Step</th><th>真实 Agent / Step</th><th>Agent</th><th>Step</th><th>Coverage</th><th>轨迹</th></tr></thead>
+            <tbody id="attribution-cases-body"></tbody>
+          </table>
+        </div>
+
+        <section id="attribution-detail" class="attribution-detail" aria-labelledby="attribution-detail-title">
+          <div id="attribution-detail-empty" class="panel-empty">选择一条样本查看预测、真实标签和步骤时间线。</div>
+          <div id="attribution-detail-loading" class="panel-empty" role="status" hidden>正在加载样本详情…</div>
+          <div id="attribution-detail-error" class="panel-empty is-error" role="alert" hidden></div>
+          <div id="attribution-detail-content" hidden>
+            <div class="section-heading compact"><div><p class="eyebrow">Attribution detail</p><h2 id="attribution-detail-title">归因详情</h2></div><span id="attribution-detail-provenance" class="provenance-chip">imported historical</span></div>
+            <p id="attribution-task-summary" class="task-summary"></p>
+            <div id="attribution-truncation-note" class="truncation-note" hidden></div>
+            <div class="attribution-compare">
+              <section aria-labelledby="prediction-title"><h3 id="prediction-title">预测结果</h3><dl id="prediction-fields" class="detail-fields"></dl></section>
+              <section aria-labelledby="truth-title"><h3 id="truth-title">真实标签（仅评价层）</h3><dl id="truth-fields" class="detail-fields"></dl></section>
+              <section aria-labelledby="evaluation-title"><h3 id="evaluation-title">评价结果</h3><dl id="evaluation-fields" class="detail-fields"></dl></section>
+            </div>
+            <div class="timeline-heading"><h3>规范化步骤时间线</h3><p>蓝色=预测步骤；橙色=真实步骤；绿色=两者重合；红色=明确错误。每种状态同时显示文字标签。</p></div>
+            <ol id="attribution-timeline" class="attribution-timeline"></ol>
+          </div>
+        </section>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog id="screenshot-dialog" class="dialog screenshot-dialog" aria-labelledby="screenshot-title">
+    <div class="dialog-head"><h2 id="screenshot-title">截图预览</h2><button class="icon-button" data-close-dialog="screenshot-dialog" type="button" aria-label="关闭截图预览">×</button></div>
+    <img id="screenshot-full" alt="运行截图大图">
+  </dialog>
+
+  <dialog id="fork-dialog" class="dialog" aria-labelledby="fork-title">
+    <form id="fork-form" method="dialog">
+      <div class="dialog-head"><div><h2 id="fork-title">创建分叉</h2><p>只允许修改后端白名单字段。</p></div><button class="icon-button" value="cancel" type="submit" aria-label="关闭分叉对话框">×</button></div>
+      <label for="fork-instruction">worker_instruction</label>
+      <textarea id="fork-instruction" rows="3" placeholder="可选：覆盖下一位 worker 的指令"></textarea>
+      <label for="fork-plan">plan <span class="field-hint">可选，每行一个步骤</span></label>
+      <textarea id="fork-plan" rows="4" placeholder="步骤一&#10;步骤二"></textarea>
+      <p class="warning-text">分叉本身不执行模型；之后恢复该分支可能重新访问网页并产生费用。</p>
+      <div class="dialog-actions"><button class="button secondary" value="cancel" type="submit">取消</button><button id="confirm-fork" class="button primary" value="default" type="button">创建分叉</button></div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
