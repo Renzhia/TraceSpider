@@ -1,7 +1,7 @@
 <p align="center"><img src="frontend/public/favicon.svg" width="68" alt=""></p>
 <h1 align="center">TraceSpider</h1>
 <p align="center">An AI agent debugging workbench for trajectory analysis, failure attribution, root cause diagnosis, and repair guidance.</p>
-<p align="center"><a href="#quick-start">Quick start</a> · <a href="#analyze-your-first-trace">Guided example</a> · <a href="#related-research">Research</a> · <a href="USER_GUIDE.md">简体中文</a></p>
+<p align="center"><a href="#quick-start">Quick start</a> · <a href="#analyze-your-first-trace">Guided example</a> · <a href="#our-research">Our Research</a> · <a href="USER_GUIDE.md">简体中文</a></p>
 
 ## Overview
 
@@ -78,9 +78,9 @@ The default install supports trace analysis and remote executors. Add extras as 
 
 For example, run `uv run --extra agents tracespider studio`. Browser tasks also require `uv run --extra browser playwright install chromium`.
 
-## Related Research
+## Our Research
 
-Our research covers trajectory analysis [1], dependency modeling and failure attribution [2, 3], and how failure evidence can guide improvements to skills [4], agent infrastructure [5], and workflows [6].
+TraceSpider grew out of our team’s research on agent trajectories [1] and failure attribution [2, 3]. In our work on agent skills [4], runtime infrastructure [5], and workflows [6], we explore how to turn a diagnosis into a repair.
 
 | | Paper | Publication / manuscript |
 | --- | --- | --- |
