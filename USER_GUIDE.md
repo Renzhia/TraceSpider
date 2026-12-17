@@ -20,6 +20,10 @@ uv run --locked tracespider studio --demo
 2. 对照第 **110** 步的代码和第 **49** 步的交接。执行智能体按计划在 `TaskExecutor.run()` 里处理委派，这让只调用 `run()` 的路径也会执行这段逻辑。
 3. 打开 **View Trace Flow**，从 **Overview** 切换到 **Focus**，在 **Step or action** 中输入 `49` 并回车。在 **Relationships** 中依次查看两条 **S49 → S50** 关系（按 Esc 返回列表），查看传递的方案（**Data flow**）和触发执行的交接（**Control flow**）。演示已载入 LongTraj 的 288 条关系。展开 **Step excerpts** 可核对原始消息。
 
+![Trace Flow 展示第 49 步到第 50 步的方案传递与执行触发，右侧显示交接依据](docs/images/trace-handoff.png)
+
+图中的根因标记来自一次已保存的定位结果。首次启动演示时可直接查看流图，配置模型并运行定位后才会显示自己的预测。
+
 按 Ctrl+C 停止服务。保留 `--demo` 会继续使用 `data/studio-demo/`。启动时去掉它即可切换到独立的 `data/studio/`。若端口占用，可加 `--port 8101`，并把浏览器地址里的端口一并改为 8101。
 
 ## 导入自己的轨迹
@@ -37,6 +41,8 @@ uv run --locked tracespider studio --demo
 1. 填写 **API base URL**、**Model** 和 **API key**。支持兼容 OpenAI 的服务，也可以直接粘贴以 `/chat/completions` 结尾的完整地址。
 2. 点击 **Save model**，下次分析立即生效，无需重启。只换模型时可留空密钥框，沿用原密钥。更换服务地址时需重新输入密钥。
 3. 可选的 **Test connection** 会发送一次简短的聊天请求，不包含轨迹，服务商可能收费。仅保存配置不会调用模型。
+
+![Settings 中的分析模型配置，包括服务地址、模型名、密钥输入框和连接测试按钮](docs/images/settings.png)
 
 密钥以明文保存在 Git 忽略的本地 `config.json` 中，界面只显示是否已保存。启动前若设置了 `LONGTRAJ_CONFIG`，界面会直接读写该文件，请妥善保管。首次配置也可使用 `uv run tracespider configure`，此命令会保留已有文件。
 

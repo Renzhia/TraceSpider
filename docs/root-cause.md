@@ -30,6 +30,8 @@
 
 成功后，左侧轨迹列表滚动并选中预测步骤，右侧同步显示详情，页面保留当前滚动位置。若筛选条件隐藏了目标步骤，界面会解除冲突的筛选。失败时保留当前选择。再次定位会更新本方法的标记，数据集标注仍可用于对照。
 
+![定位完成后，左侧选中第 49 步，右侧展示 DiagnostAgent 交接消息](images/root-cause-step.png)
+
 ## 3. 解释失败原因
 
 | 界面按钮 | 模型如何选择责任步骤 |
@@ -48,6 +50,10 @@ Trace Flow 只展示 LongTraj 为当前轨迹保存的数据流和控制流。�
 - 从运行标题旁的 **View Trace Flow** 进入 **Overview**，查看整条轨迹。点击步骤切换到 **Focus**。
 - 从定位结果旁的 **View Trace Flow** 进入 **Focus**，直接查看根因步的上下游关系。点击 **Expand** 可多查看一层。
 - 在 **Relationships** 中选择一条连线，阅读 **Model explanation**，展开 **Step excerpts** 核对两端原始消息。按 Esc 返回关系列表。
+
+![Trace Flow 总览按步骤区间展示 250 步之间的数据流和控制流](images/trace-overview.png)
+
+图中紫色实线表示控制流，绿色虚线表示数据流。右侧 **Relationships** 列出可逐条核查的关系。
 
 演示已载入 [LongTraj 流图](../demo-data/ansible-016-flow.json)。在 **Focus** 的 **Step or action** 中输入 `49` 并回车。第 48 步的工具输出是方案的输入。第 49 步向第 50 步传递方案（**Data flow**），同时触发执行（**Control flow**）。再回到第 110 步，检查实际修改是否遵循了这个方案。连线表示模型推断的依赖，判断根因还需要核对原始证据。
 

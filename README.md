@@ -1,26 +1,29 @@
 <p align="center"><img src="frontend/public/favicon.svg" width="68" alt=""></p>
 <h1 align="center">TraceSpider</h1>
 <p align="center">An AI agent debugging workbench for trajectory analysis, failure attribution, root cause diagnosis, and repair guidance.</p>
-<p align="center"><a href="#quick-start">Quick start</a> · <a href="USER_GUIDE.md">简体中文</a> · <a href="#related-research">Related research</a></p>
+<p align="center"><a href="#quick-start">Quick start</a> · <a href="#analyze-your-first-trace">Guided example</a> · <a href="#related-research">Research</a> · <a href="USER_GUIDE.md">简体中文</a></p>
 
 ## Overview
 
-When an agent gives a wrong answer, which decision first sent it off course? TraceSpider lets you follow a task across agents and tools, inspect the step a model identifies as the likely cause, and check that explanation against the original messages. With a connected agent, you can also change a decision and compare the resulting execution.
+**Which decision sent an agent off course?** TraceSpider helps you work backward from a failed outcome to the plan, tool call, or handoff that shaped it. Follow the links between steps, read the original messages, and check the model’s explanation against what actually happened.
+
+![Trace Flow focused on step 49 with separate data and control links to step 50 and the delegation plan selected](docs/images/trace-handoff.png)
+
+*One handoff, two links. At step 49, DiagnostAgent passes a plan to ActionAgent and triggers its next action. The inspector explains the selected link.*
 
 ## Key Features
 
-| Task | What you can do |
+| Task | How TraceSpider helps |
 | --- | --- |
-| Trace analysis | Import OpenTelemetry exports, Codex sessions or message histories such as LongRCA. Inspect numbered steps, tool results and timing. |
-| Failure attribution | Use the bundled LongTraj engine to identify a candidate step. Check its prediction against the original messages and your own marks. |
-| Root cause diagnosis | Explain a located step or let the model choose a step. Follow the evidence chain back to the trace. |
-| Dependency graphs | Follow data and control links in the LongTraj graph saved during localization. Inspect the original messages behind each link. |
-| Repair guidance | Review the direction suggested by HarnessFix. Bind a source directory to request a scoped change for review. |
-| Agent debugging | Connect a LangGraph executor, pause and resume runs, replay a checkpoint, or fork with edits and compare outputs. |
+| Inspect a trace | Open **Trace Analysis** to import OpenTelemetry exports, Codex sessions, or message histories. Search steps and inspect tool results alongside agent messages. |
+| Locate a failure | LongTraj identifies a candidate root cause and selects the step in the trace. Add your own marks to compare hypotheses. |
+| Check the evidence | **Trace Flow** shows how data and control move between steps. Follow the numbered links in a diagnosis back to the original messages. |
+| Review a repair | Read the suggested change in **Fix proposal**. Bind your agent’s source directory for a file-level proposal when a HarnessFix rule applies. |
+| Test a hypothesis | In **Agent Studio**, connect a compatible executor, replay a checkpoint, or edit state in a new branch and compare outcomes. |
 
 ## Quick Start
 
-Install Git and [uv](https://docs.astral.sh/uv/). The first launch prepares Python 3.11 and the default dependencies. The UI is prebuilt. You can inspect the demo without an API key.
+Install [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/). The demo includes a 250-step trace and a saved LongTraj graph. **No API key is needed to explore them.**
 
 ```bash
 git clone https://github.com/Renzhia/TraceSpider.git
@@ -28,7 +31,9 @@ cd TraceSpider
 uv run --locked tracespider studio --demo
 ```
 
-Open [Trace Analysis](http://127.0.0.1:8100/#/traces). Omit `--demo` for your regular workspace. The two workspaces use separate local databases.
+Open [Trace Analysis](http://127.0.0.1:8100/#/traces) and select **swe_bench_pro__016**. The first launch sets up Python 3.11 and the default dependencies. TraceSpider includes the prebuilt UI, LongTraj, and HarnessFix.
+
+**Bring your own trace.** Omit `--demo` to use a separate workspace. Under **Import traces**, choose a file and select **Import file**. The [example JSON](demo-data/ansible-016.json) shows the message history format.
 
 <details>
 <summary>Install with Python 3.11 and pip</summary>
@@ -47,36 +52,55 @@ On Windows use `py -3.11 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` for t
 
 ## Analyze Your First Trace
 
-**The tests passed. Why did the patch still fail?** Open **swe_bench_pro__016 → Steps**. In this [250-step Ansible trace](demo-data/ansible-016.json), three agents try to prevent duplicate loop evaluation. Start at the end and work back to the decision that shaped the patch.
+### Follow the handoff without an API key
 
-| Step | What to check |
+The agents were asked to prevent Ansible from evaluating a loop twice. The final report says the tests passed, yet the patch failed its evaluation. **Where did the agents decide when to resolve delegation?**
+
+1. Open **View Trace Flow**. **Overview** shows the [saved graph](demo-data/ansible-016-flow.json) with 98 control links and 190 data links.
+2. Switch to **Focus**, enter `49` in **Step or action**, and press Enter.
+3. In **Relationships**, inspect both **S49 → S50** links. **Data flow** shows what the executor received. **Control flow** shows what started its work. Expand **Step excerpts** to read both messages. Press Esc to return to the list.
+
+Choose **Back to run → Steps** and compare the plan with the edit and the review.
+
+| Step | Evidence in the trace |
 | --- | --- |
-| 249 · DiagnostAgent | The final report says all tests passed. Which behavior did the agents actually verify? |
-| 231 · JudgeAgent | The reviewer confirms that delegation happens before loop processing. Was that the right place to resolve it? |
-| 110 · ActionAgent | The edit resolves delegation in `TaskExecutor.run()`, before `_get_loop_items()`. This also affects callers that only enter `run()`. |
-| 49 · DiagnostAgent | The handoff already specifies that order. The executor followed the plan. |
+| **49** · DiagnostAgent | The plan specifies resolving delegation in `TaskExecutor.run()` before `_get_loop_items()`. |
+| **110** · ActionAgent | The code implements that order. Even callers that only enter `run()` can now trigger delegation logic. |
+| **231** · JudgeAgent | The reviewer verifies that delegation happens before loop processing. |
+| **249** · DiagnostAgent | The final message reports that all tests passed. |
 
-**Inspect the handoff without an API key.** Open **View Trace Flow**. Switch from **Overview** to **Focus**, enter `49` in **Step or action** and press Enter. Check both **S49 → S50** arrows. **Data flow** shows the plan passed to ActionAgent. **Control flow** shows what started its work. The [saved graph](demo-data/ansible-016-flow.json) contains 288 inferred links. Select a relationship and expand **Step excerpts** to compare the model’s explanation with both messages. Press Esc to return to the list.
+The review confirmed that the code followed the plan. The remaining question is whether delegation should run for every caller of `run()` or only inside `_execute()`. That question takes the investigation back to the handoff at step 49.
 
-**Try a live diagnosis.** [Connect a model](#model-configuration), return to **Steps** and select **Locate root cause step**. Only the step list scrolls to the prediction. **View Trace Flow** beside the result opens that step. For this handoff trace, LongTraj reuses the complete saved graph. If it is missing or incomplete, localization can make additional model requests to build it. Opening Trace Flow only reads saved results. Choose **Analyze step N** and follow the numbered evidence links. Does the explanation account for the difference between resolving delegation in `run()` and resolving it inside `_execute()`? The prediction may vary.
+### Run a live diagnosis
 
-Review **Fix proposal** for guidance. On a forkable run, **Suggest checkpoint fork** proposes one state change. Review it before starting a separate run. For your own agent, bind its source directory to request a file-level suggestion. TraceSpider leaves the source files unchanged.
+After [connecting a model](#model-configuration), select **Locate root cause step** in **Steps**. The step list scrolls to the prediction while the page stays in place. Select **Analyze step N**, then follow the **Root-cause chain** to check which messages support the explanation.
+
+![Trace Analysis with step 49 selected in the list and the DiagnostAgent handoff open in the detail pane](docs/images/root-cause-step.png)
+
+*Step 49 is a saved prediction from one run. The fresh demo includes the graph but starts without a prediction. Your model may select a different step.*
+
+Review **Fix proposal** for a repair direction. Source files stay unchanged. On runs with editable checkpoints, **Suggest checkpoint fork** lets you review a proposed state change before starting a separate run.
 
 ## Model Configuration
 
-Open **Settings → Analysis model**. By default, LongTraj and HarnessFix share this configuration across failure attribution, diagnosis, flow inference and repair suggestions.
+Open **Settings → Analysis model**. One configuration covers localization, Trace Flow, diagnosis, and repair guidance by default.
 
-1. Enter the OpenAI-compatible **API base URL**, **Model** and **API key**. You can paste a URL ending in `/chat/completions`.
-2. Select **Save model**. The next analysis uses these settings without a restart. Leave the key blank to keep it when changing models. A new base URL requires a key.
-3. Optionally select **Test connection**. It sends one short chat request without trace data. Provider charges may apply.
+1. Enter the OpenAI-compatible **API base URL**, **Model**, and **API key**. A URL ending in `/chat/completions` also works.
+2. Select **Save model**. Changes apply to the next request. Leave the key blank to keep it when changing models. A new base URL requires a key.
+3. Optionally select **Test connection**. It sends one short message without trace data. Provider charges may apply.
 
-TraceSpider stores the key in plain text in the local, Git-ignored `config.json`. Settings displays only whether a key is saved. If you set `LONGTRAJ_CONFIG` before starting the server, Settings reads and updates that file instead. Keep it private. For initial setup in a terminal, `uv run tracespider configure` creates a configuration without overwriting an existing file.
+**Privacy and cost.** The server listens on loopback. Viewing a saved graph makes no model requests. Live analysis may send messages, tool output, or source excerpts to your provider. If a handoff trace lacks a complete graph, localization may make extra requests to build one.
 
-For most traces, **Analysis model** is the only setup you need. Under **Optional settings**, expand **Localization model** to change which model locates failures and builds Trace Flow. Choose **Same as analysis**, **Another model from the same provider** (reuses the analysis URL and key), or **Use workflow model** (uses the workflow provider and its server-side `OPENAI_API_KEY`). Select **Save localization**. The sidebar shows the active model and its source.
+<details>
+<summary>Credential storage, CLI setup, and model overrides</summary>
 
-**Workflow model** controls workflows and OpenAI executors launched by TraceSpider. **Save workflow** updates that provider independently. Diagnosis, repairs and **Test connection** always use **Analysis model**.
+TraceSpider stores the key in plain text in the local, Git-ignored `config.json`. Settings shows only whether a key is saved. To use a different file, set `LONGTRAJ_CONFIG` before starting the server. Keep that file private. For first-time setup in a terminal, `uv run tracespider configure` preserves an existing configuration.
 
-**Privacy.** The server listens on loopback. Traces and analysis records are stored locally. Model requests can include messages, tool outputs and relevant source excerpts. Review sensitive data before sending it to a provider. Keep credentials, databases and private traces out of Git and issue reports.
+Under **Optional settings**, expand **Localization model** to choose which model locates failures and builds Trace Flow. Use the analysis model, another model from the same provider, or the workflow model. Select **Save localization**. The sidebar shows the active choice.
+
+**Workflow model** uses the server’s `OPENAI_API_KEY` for workflows and OpenAI executors launched by TraceSpider. **Save workflow** updates that provider independently. Diagnosis, repairs, and **Test connection** always use **Analysis model**.
+
+</details>
 
 ## Optional Components
 
@@ -90,11 +114,11 @@ The default installation supports the analysis workflow above and HTTP connectio
 | `datasets` | Parquet import via PyArrow | `uv run --extra datasets tracespider studio` |
 | `all` | All four extras | `uv run --extra all tracespider studio` |
 
-For browser tasks, install Chromium once with `uv run --extra browser playwright install chromium`. Repeat `--extra` to combine features. With pip, use e.g. `python -m pip install -e ".[agents,datasets]"`. Add `--demo` after `studio` to keep using the demo workspace. Live localization, diagnosis and file-level suggestions use the same model configuration in every installation.
+For browser tasks, install Chromium once with `uv run --extra browser playwright install chromium`. Repeat `--extra` to combine features. With pip, use e.g. `python -m pip install -e ".[agents,datasets]"`. Add `--demo` after `studio` to keep using the demo workspace.
 
 ## Related Research
 
-The survey [1] frames the workflow from attribution to improvement. Dependency modeling [2] and benchmark design [3] inform how to inspect links and compare predictions with labels. Skill evolution [4], harness diagnosis [5] and workflow repair [6] explore different ways to use failure evidence. TraceSpider includes selected HarnessFix components and leaves proposed edits for human review.
+TraceSpider connects the two stages covered in the survey [1]. Dependency analysis [2] and attribution benchmarks [3] inform how we trace a failure to earlier decisions. Research on skill evolution [4], harness reliability [5], and workflow repair [6] explores what to change once a cause has been identified.
 
 | | Paper | Publication / manuscript |
 | --- | --- | --- |
