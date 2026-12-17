@@ -72,7 +72,7 @@ export default function TraceInferenceStatus({ inference, longTraj = false }) {
   const failedWindows = result?.windows?.filter((window) => window.status === "failed") || [];
   const missingRanges = failedWindows.map((window) => `S${window.first_step}–S${window.last_step}`);
   const resultSummary = result && (longTraj
-    ? `${result.model} · ${result.origin === "imported" ? "Imported" : result.completed_windows + " / " + result.total_windows + " windows analyzed"} · ${result.links.length} links`
+    ? `${result.model} · ${result.origin === "imported" ? "Imported" : result.origin === "localization" ? "From localization" : result.completed_windows + " / " + result.total_windows + " windows analyzed"} · ${result.links.length} links`
     : `${result.model || model || "Model"} · ${finished - failedWindows.length} / ${finished} windows analyzed · ${result.links.length} supported links`);
   return (
     <div className="trace-inference-status">

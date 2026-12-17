@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Background, Controls, ReactFlow, ReactFlowProvider } from "@xyflow/react";
-import { api, displayTraceName, duration, fmtTime, pretty, runTaskPreview } from "../api.js";
+import { api, displayTraceName, duration, fmtTime, pretty, runTaskPreview, runTiming } from "../api.js";
 import { nodeStatusFromSpans, nodeTypes, toFlow } from "../components/FlowNode.jsx";
 import { Badge, Empty, ErrorBox, Field, Icon, Json, Modal, ProviderBadge, Status, Tabs } from "../components/ui.jsx";
 
@@ -54,7 +54,7 @@ export default function RunDetailPage({ runId }) {
   const [tab, setTab] = useState(spanQuery() ? "spans" : stepQuery() !== null ? "steps" : "graph");
   const [selectedSpan, setSelectedSpan] = useState(spanQuery());
   const [actionError, setActionError] = useState(null);
-  // "#/runs/x?step=38&go=fix" is the HTIR page's "Fix proposal" link: same tab as the step, but it
+  // "#/runs/x?step=38&go=fix" is the Trace Flow page's "Fix proposal" link: same tab as the step, but it
   // lands on the proposal instead of the analysis. Consumed once, so it never fights the reader.
   const [landOn, setLandOn] = useState(goQuery());
 
@@ -101,6 +101,7 @@ export default function RunDetailPage({ runId }) {
   const external = run.origin === "external";
   const connected = run.origin === "connected";
   const task = runTaskPreview(run.input);
+  const timing = runTiming(run);
   const errorSpans = spans.filter((s) => s.status === "error");
 
   const spansVisible = showHiddenTabs() || tab === "spans";
@@ -125,12 +126,14 @@ export default function RunDetailPage({ runId }) {
           <h1 className="row">
             {displayTraceName(run.workflow_name || run.integration, external ? "Imported trace" : "Workflow run")} <Status value={run.status} />
             <a className="badge badge-accent" href={`#/harness/${runId}`}
-              title="Explore relationships between steps">Flow graph ↗</a>
+              title="See how control and data move between steps">View Trace Flow ⤴</a>
           </h1>
           {task && <p className="run-task-preview muted">{task}</p>}
           <div className="row" style={{ fontSize: 12.5 }}>
             {external ? <Badge tone="ro" title="No control channel into the external process">trace-only (read-only)</Badge> : <ProviderBadge mode={run.provider_mode} />}
-            <span className="muted">started {fmtTime(run.started_at || run.created_at)} · {duration(run.started_at, run.ended_at)}</span>
+            <span className="muted">{timing.label} <time dateTime={timing.date}>{fmtTime(timing.date)}</time>
+              {timing.elapsed && <> · {timing.elapsed}</>}
+            </span>
             {run.workflow_id && <a href={`#/workflows/${run.workflow_id}`}>Open workflow</a>}
           </div>
           {(run.parent || run.children?.length > 0) && <div className="lineage" style={{ marginTop: 8 }}>
@@ -175,7 +178,7 @@ export default function RunDetailPage({ runId }) {
       {tab === "graph" && <ReactFlowProvider><RunGraph run={run} spans={spans} onSelect={openSpan} /></ReactFlowProvider>}
       {tab === "timeline" && <Timeline spans={spans} onSelect={openSpan} />}
       {tab === "spans" && <SpanExplorer spans={spans} selected={selectedSpan} onSelect={setSelectedSpan} />}
-      {tab === "steps" && <StepsView runId={runId} steps={steps} spans={spans} onChanged={load} focus={focusStep} showSpans={spansVisible} onOpenSpan={openSpan} />}
+      {tab === "steps" && <StepsView run={run} steps={steps} spans={spans} onChanged={load} focus={focusStep} showSpans={spansVisible} onOpenSpan={openSpan} />}
       {tab === "checkpoints" && !external && <Checkpoints run={run} />}
       {tab === "compare" && <Compare run={run} />}
       {tab === "io" && <div className="card card-pad"><Json label="Input" value={run.input} /><Json label="Output" value={run.output} /><Json label="Error" value={run.error} collapsed /></div>}
@@ -336,7 +339,6 @@ const COMPONENT_LABEL = { main_loop: "main loop", system_prompt: "system prompt"
   format_parsing: "format parsing", error_handling: "error handling" };
 const labelOf = (map, value) => map[value] || (value || "").replace(/_/g, " ");
 // The repair proposal's risk level reuses this palette; it is a separate field from the analysis.
-const SEVERITY_TONE = { high: "err", medium: "det", low: "ok" };
 
 function StepFlags({ step }) {
   return (
@@ -356,15 +358,20 @@ function useRootCauseCompletion(task, onPickStep, onChanged, onError) {
   }, [task, onPickStep, onChanged, onError]);
 }
 
-function LocalizeBar({ runId, onChanged, onPickStep }) {
+function LocalizeBar({ runId, steps, onChanged, onPickStep }) {
   // Runs the localisation tool over this run's own steps and marks the step it names. The tool is optional: if it
   // is not installed the bar says so instead of hiding, so the reader knows the capability exists.
   const [info, setInfo] = useState(null);
   const [task, setTask] = useState(null);
   const [error, setError] = useState(null);
+  const [starting, setStarting] = useState(false);
   const running = task?.status === "running";
   const taskId = task?.id;
-  useRootCauseCompletion(task, onPickStep, onChanged, setError);
+  const located = task?.status === "done" && !task.dry_run ? task : null;
+  const savedStep = steps.find((step) => step.marks?.some((mark) =>
+    [info?.default_source, "located", "critical", "longtraj"].includes(mark.source)));
+  const focus = located || (!running && !starting ? savedStep : null);
+  useRootCauseCompletion(located, onPickStep, onChanged, setError);
   useEffect(() => {
     // Availability and run settings (model / profile) come from the server's config file; the UI only triggers the
     // analysis, so two runs are always compared under the same settings.
@@ -372,6 +379,13 @@ function LocalizeBar({ runId, onChanged, onPickStep }) {
       .then(setInfo)
       .catch(() => setInfo({ available: false, reason: "the analyser is not available" }));
   }, []);
+  useEffect(() => {
+    let active = true;
+    api(`/api/runs/${runId}/localize`).then(([recent]) => {
+      if (active && recent?.status === "running") setTask((current) => current || recent);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [runId]);
   useEffect(() => {
     if (!running || !taskId) return;
     let stop = false;
@@ -388,8 +402,10 @@ function LocalizeBar({ runId, onChanged, onPickStep }) {
   }, [running, taskId]);
   const run = async () => {
     setError(null);
+    setStarting(true);
     try { setTask(await api(`/api/runs/${runId}/localize`, { method: "POST", body: {} })); }
     catch (e) { setError(e); }
+    finally { setStarting(false); }
   };
   if (!info) return null;
   return (
@@ -400,8 +416,8 @@ function LocalizeBar({ runId, onChanged, onPickStep }) {
           info.config_present === false ? <a href="#/settings">Set up analysis model</a> : <span className="muted">{info.reason}</span>
         ) : (
           <>
-            <button className="primary" onClick={run} disabled={running}>
-              {running ? `locating… ${Math.round(task.elapsed_s || 0)}s` : "Locate root cause step"}
+            <button className="primary" onClick={run} disabled={running || starting}>
+              {running || starting ? `locating… ${Math.round(task?.elapsed_s || 0)}s` : "Locate root cause step"}
             </button>
             <span className="muted" style={{ fontSize: 12 }}>
               marks the one step most of the evidence points at
@@ -414,6 +430,9 @@ function LocalizeBar({ runId, onChanged, onPickStep }) {
             {task?.status === "failed" && <span className="err">failed: {task.error}</span>}
           </>
         )}
+        {located?.flow_error && <span className="muted">{located.flow_error}</span>}
+        {focus && <a className="focus-link" href={`#/harness/${runId}?view=focus&step=${focus.step}${focus.span_id
+          ? "&span=" + encodeURIComponent(focus.span_id) : ""}`}>View Trace Flow ⤴</a>}
       </div>
       <ErrorBox error={error} />
     </div>
@@ -493,7 +512,8 @@ function ChainStep({ step, onPick, anchor }) {
     : <span className={cls}>{label}</span>;
 }
 
-function AnalyzeBar({ runId, steps, onChanged, onPickStep }) {
+function AnalyzeBar({ run: sourceRun, steps, onChanged, onPickStep }) {
+  const runId = sourceRun.id;
   // Chained after the attribution: it decides WHICH step, this explains WHY. The marked step goes in
   // as the premise and the answer is pinned to it, so both flags stay on the run without disagreeing.
   const [info, setInfo] = useState(null);
@@ -541,6 +561,8 @@ function AnalyzeBar({ runId, steps, onChanged, onPickStep }) {
                                   source: info.default_source,
                                   task_id: history.records[history.records.length - 1].task_id }
     : null;
+  const previousAnchor = done?.analysis?.anchor_step;
+  const outdated = anchor != null && previousAnchor != null && previousAnchor !== anchor;
   return (
     <>
       <div className="card" style={{ marginBottom: 10 }}>
@@ -559,26 +581,51 @@ function AnalyzeBar({ runId, steps, onChanged, onPickStep }) {
               {task?.status === "failed" && <span className="err">failed: {task.error}</span>}
             </>
           )}
-          {/* The analysis reads the run's own compiled representation; the page that shows it is one
-              click away, and saying so here is what ties the two views together. */}
-          <a className="focus-link" href={`#/harness/${runId}`} style={{ marginLeft: "auto" }}
-            title="The harness-trace representation this analysis read">see the structure it read ⤴</a>
         </div>
         <ErrorBox error={error} />
       </div>
       {done?.analysis && <AnalysisPanel analysis={done.analysis} source={done.source || info.default_source} onPickStep={onPickStep} />}
-      {done?.analysis && <FixPanel runId={runId} analysis={done.analysis} analysisTaskId={done.task_id} />}
+      {outdated && <div className="note" role="status">Localization now points to step {anchor}. Analyze it to refresh the suggestions.</div>}
+      {done?.analysis && !outdated && sourceRun.origin !== "external" && sourceRun.capabilities?.fork && (
+        <SuggestCheckpointFork key={done.task_id} run={sourceRun} analysisTaskId={done.task_id} />
+      )}
+      {done?.analysis && !outdated && (
+        <FixPanel key={done.task_id} runId={runId} analysisTaskId={done.task_id} />
+      )}
     </>
   );
 }
 
-// The fix proposal sits under the analysis it follows: the operator card is answered by HarnessFix's
-// table (no model, so it is already there when the panel opens), the model only writes the change.
-const FIX_CONFIDENCE_TONE = { exact: "ok", inferred: "det", none: "ro" };
+function SuggestCheckpointFork({ run, analysisTaskId }) {
+  const [suggestion, setSuggestion] = useState(null);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const prepare = async () => {
+    setBusy(true); setError(null); setNote("");
+    try {
+      const result = await api(`/api/runs/${run.id}/checkpoints/suggest-fork?analysis_task_id=${encodeURIComponent(analysisTaskId)}`, { method: "POST" });
+      if (Object.keys(result.changes).length) setSuggestion(result);
+      else setNote(result.reason);
+    } catch (failure) { setError(failure); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="card card-pad" style={{ marginBottom: 10 }}>
+      <div className="row">
+        <button disabled={busy} onClick={prepare}><Icon name="branch" /> {busy ? "Preparing…" : "Suggest checkpoint fork"}</button>
+        <span className="muted">Test the analysis by changing one checkpoint value.</span>
+      </div>
+      {note && <p className="muted" role="status">{note}</p>}
+      <ErrorBox error={error} />
+      {suggestion && <ForkDialog run={run} cp={suggestion.checkpoint} mode="fork" suggestion={suggestion} onClose={() => setSuggestion(null)} />}
+    </div>
+  );
+}
 
-function FixPanel({ runId, analysis, analysisTaskId }) {
+function FixPanel({ runId, analysisTaskId }) {
   const [info, setInfo] = useState(null);
-  const [state, setState] = useState(null);   // {operator, records, harness, operator_reason}
+  const [state, setState] = useState(null);
   const [task, setTask] = useState(null);
   const [error, setError] = useState(null);
   const [root, setRoot] = useState("");
@@ -587,181 +634,111 @@ function FixPanel({ runId, analysis, analysisTaskId }) {
   const [binding, setBinding] = useState(false);
   const running = task?.status === "running";
   const taskId = task?.id;
-  const step = analysis.responsible_step;
-  const reload = () => api(`/api/runs/${runId}/fix?step=${step}`).then(setState).catch(() => {});
+  const fixUrl = "/api/runs/" + runId + "/fix?analysis_task_id=" + encodeURIComponent(analysisTaskId);
+  const reload = useCallback(() => api(fixUrl).then(setState).catch(setError), [fixUrl]);
   useEffect(() => {
-    api("/api/fix/info").then(setInfo).catch(() => setInfo({ available: false, operators_available: false }));
-    api(`/api/runs/${runId}/fix?step=${step}`).then(setState).catch(() => setState(null));
-  }, [runId, step]);
+    api("/api/fix/info").then(setInfo).catch(setError);
+    reload();
+  }, [reload]);
   useEffect(() => {
     if (!running || !taskId) return;
     let stop = false;
     const poll = async () => {
       try {
-        const t = await api(`/api/fix/${taskId}`);
+        const result = await api("/api/fix/" + taskId);
         if (stop) return;
-        setTask(t);
-        if (t.status === "running") setTimeout(poll, 1500);
-        else if (t.status === "done") reload();
-      } catch (e) { if (!stop) setError(e); }
+        setTask(result);
+        if (result.status === "running") setTimeout(poll, 1500);
+        else if (result.status === "done") reload();
+      } catch (err) { if (!stop) setError(err); }
     };
     const id = setTimeout(poll, 1500);
     return () => { stop = true; clearTimeout(id); };
-  }, [running, taskId, runId, step]);
-  if (!info) return null;
-  const card = state?.operator;
-  const harness = state?.harness;
+  }, [running, taskId, reload]);
+  if (!info || !state) return <ErrorBox error={error} />;
+  const harness = state.harness;
   const bound = Boolean(harness?.bound);
-  const proposal = task?.status === "done" ? task.proposal
-    : state?.records?.length ? state.records[state.records.length - 1].result : null;
+  const proposal = task?.status === "done" ? task.proposal : state.records?.at(-1)?.result;
+  const unavailable = !info.available ? info.reason || "Proposal generation is unavailable."
+    : !state.operator?.family ? "This analysis does not support a code proposal." : "";
   const propose = async () => {
     setError(null);
     try {
-      setTask(await api(`/api/runs/${runId}/fix`,
-        { method: "POST", body: { step, analysis_task_id: analysisTaskId || "" } }));
-    } catch (e) { setError(e); }
+      setTask(await api("/api/runs/" + runId + "/fix",
+        { method: "POST", body: { step: state.analysis_step, analysis_task_id: analysisTaskId } }));
+    } catch (err) { setError(err); }
   };
   const bind = async (value) => {
-    setBinding(true);
     setError(null);
+    setBinding(true);
     try {
-      await api(`/api/runs/${runId}/harness`,
+      await api("/api/runs/" + runId + "/harness",
         { method: "PUT", body: { root: value, mode: mode || harness?.mode || (harness?.modes || [])[0] || "swe" } });
       await reload();
       setEditing(false);
-    } catch (e) { setError(e); } finally { setBinding(false); }
+    } catch (err) { setError(err); } finally { setBinding(false); }
   };
-  const canPropose = info.available && card?.family && bound;
-  const thresholds = card?.validation_thresholds || {};
   return (
-    <div className="card" id="fix-panel" style={{ marginBottom: 10, scrollMarginTop: 8 }}>
-      <div className="row" style={{ padding: "10px 10px 0", flexWrap: "wrap", gap: 6 }}>
-        <strong style={{ fontSize: 13 }}>Fix proposal</strong>
-        {card?.family ? (
-          <>
-            <Badge tone="accent" title={card.basis}>operator {card.family}</Badge>
-            <Badge tone={FIX_CONFIDENCE_TONE[card.confidence]} title={card.basis}>{card.confidence}</Badge>
-            <Badge tone="run" title="The metrics this operator is validated against">
-              targets {(card.target_metrics || []).join(", ") || "—"}
-            </Badge>
-          </>
-        ) : (
-          <span className="muted" style={{ fontSize: 12 }}>
-            {card?.reason || state?.operator_reason || "no operator card for this analysis"}
-          </span>
-        )}
-      </div>
-      {card?.summary && (
-        <div className="fix-direction">
-          <div className="fix-direction-label">The kind of change</div>
-          <div className="fix-direction-text">{card.summary}</div>
-        </div>
-      )}
-      <div className="row" style={{ padding: "0 10px 8px", flexWrap: "wrap", gap: 6, fontSize: 12 }}>
+    <div className="card card-pad fix-panel" id="fix-panel">
+      <strong className="fix-title"><span className="fix-title-icon"><Icon name="edit" size={15} /></span>Fix proposal</strong>
+      <p className="fix-direction">{state.repair_direction || "This analysis has no specific repair direction."}</p>
+      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
         {bound ? (
           <>
-            <Badge tone="ok" title={harness.because}>harness bound</Badge>
-            <span className="mono" style={{ fontSize: 11.5 }}>{harness.root}</span>
-            <span className="muted">· {harness.mode}</span>
+            <span className="muted">Source directory</span>
+            <span className="mono">{harness.root}</span>
             <button className="small" onClick={() => bind("")} disabled={binding}>Unbind</button>
           </>
-        ) : (
+        ) : editing ? (
           <>
-            <Badge tone="neutral" title="Only the kind of change is known, not the file">direction only</Badge>
-            <span className="muted">{harness?.because || "no code directory is bound to this run"}</span>
-            {editing ? (
-              <>
-                <input value={root} onChange={(e) => setRoot(e.target.value)} spellCheck={false}
-                  placeholder={harness?.suggested_root || "/path/to/agent/checkout"} style={{ width: 300 }} />
-                <select value={mode} onChange={(e) => setMode(e.target.value)} style={{ width: 92 }}
-                  title="Which agent's file whitelist to use for this directory">
-                  {(harness?.modes || ["swe"]).map((m) => <option key={m} value={m}>{m}</option>)}
-                </select>
-                <button className="small" onClick={() => bind(root)} disabled={binding || !root.trim()}>
-                  {binding ? "binding…" : "Bind"}
-                </button>
-                <button className="small" onClick={() => setEditing(false)}>Cancel</button>
-              </>
-            ) : (
-              <button className="small" onClick={() => {
-                setEditing(true);
-                setRoot(harness?.suggested_root || "");
-                setMode((harness?.modes || [])[0] || "swe");
-              }}>
-                Bind a code directory
-              </button>
-            )}
+            <input value={root} onChange={(e) => setRoot(e.target.value)} spellCheck={false}
+              aria-label="Source directory" placeholder="/path/to/agent/checkout" style={{ maxWidth: 300 }} />
+            <select value={mode} onChange={(e) => setMode(e.target.value)} aria-label="Harness type" style={{ width: 92 }}>
+              {(harness?.modes || ["swe"]).map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+            <button className="small" onClick={() => bind(root)} disabled={binding || !root.trim()}>
+              {binding ? "Binding…" : "Bind"}
+            </button>
+            <button className="small" onClick={() => setEditing(false)} disabled={binding}>Cancel</button>
           </>
+        ) : (
+          <button className="small fix-bind" onClick={() => {
+            setMode((harness?.modes || [])[0] || "swe");
+            setEditing(true);
+          }}>
+            Bind a code directory
+          </button>
         )}
       </div>
-      {card?.family && bound && (
-        <dl className="kv" style={{ padding: "4px 10px 10px" }}>
-          <dt>Allowed paths</dt>
-          <dd>{(card.allowed_paths || []).length
-            ? card.allowed_paths.map((p) => <div key={p} className="mono">{card.path_root}/{p}</div>)
-            : <span className="muted">pipeline / memory only — no source file</span>}</dd>
-          {(card.static_checks || []).length > 0 && (
-            <><dt>Static checks</dt><dd>{(card.static_checks || []).join(" · ")}</dd></>
-          )}
-          {(card.rollback_conditions || []).length > 0 && (
-            <><dt>Roll back if</dt>
-              <dd>{(card.rollback_conditions || []).map((c) => <div key={c}>{c}</div>)}</dd></>
-          )}
-          <dt>Acceptance</dt>
-          <dd className="mono">
-            Δ ≥ {thresholds.delta_min} · regressions ≤ {thresholds.max_regressions} · cost ≤ {thresholds.max_cost_ratio}×
-          </dd>
-          {(card.regression_risks || []).length > 0 && (
-            <><dt>Regression risk</dt>
-              <dd>{(card.regression_risks || []).map((c) => <div key={c}>{c}</div>)}</dd></>
-          )}
-        </dl>
-      )}
-      {(bound || task?.status === "failed") && (
-        <div className="row" style={{ padding: "0 10px 10px", flexWrap: "wrap", gap: 8 }}>
-          <button className="primary" onClick={propose} disabled={running || !canPropose}
-            title={!info.available ? info.reason : !card?.family ? "no operator targets this defect class" : ""}>
-            {running ? `proposing… ${Math.round(task.elapsed_s || 0)}s` : "Propose one change"}
+      {bound && (
+        <div className="row" style={{ marginTop: 8, flexWrap: "wrap", gap: 8 }}>
+          <button className="primary" onClick={propose} disabled={running || Boolean(unavailable) || binding}
+            title={unavailable}>
+            {running ? "Generating…" : "Generate proposal"}
           </button>
-          <span className="muted" style={{ fontSize: 12 }}>
-            one change, one file, one symbol — the operator bounds the file, the model only writes the edit
-          </span>
-          {task?.status === "failed" && <span className="err">failed: {task.error}</span>}
+          {unavailable && <span className="muted">{unavailable}</span>}
         </div>
       )}
-      <ErrorBox error={error} />
+      <ErrorBox error={error || (task?.status === "failed" ? task.error : null)} />
       {proposal && (
-        <dl className="kv" style={{ padding: "0 10px 10px" }}>
+        <dl className="fix-result">
           {proposal.status === "unknown" ? (
-            <><dt>Not enough evidence</dt><dd>{proposal.why}</dd></>
+            <div className="fix-result-row"><dt>Not enough evidence</dt><dd>{proposal.why}</dd></div>
           ) : (
             <>
-              <dt>Target</dt>
-              <dd>
-                <span className="mono">{proposal.target_file}</span>
-                {proposal.target_symbol && <> · <span className="mono">{proposal.target_symbol}</span></>}
-                {proposal.outside_allowlist && (
-                  <div className="err" style={{ fontSize: 12 }}>
-                    outside the operator's whitelist — an audit would reject this
-                  </div>
-                )}
-              </dd>
-              <dt>Change</dt><dd style={{ whiteSpace: "pre-wrap" }}>{proposal.change}</dd>
-              <dt>Behavior delta</dt><dd>{proposal.behavior_delta}</dd>
-              <dt>Verification</dt><dd className="mono" style={{ fontSize: 12.5 }}>{proposal.verification}</dd>
-              <dt>Risk</dt>
-              <dd>
-                <Badge tone={SEVERITY_TONE[proposal.risk_level] || "neutral"}>{proposal.risk_level}</Badge>
-                {proposal.risk_note && <span className="muted"> {proposal.risk_note}</span>}
-              </dd>
+              <div className="fix-result-row">
+                <dt>Target file</dt>
+                <dd>
+                  <span className="mono">{proposal.target_file}</span>
+                  {proposal.target_symbol && <> · <span className="mono">{proposal.target_symbol}</span></>}
+                  {proposal.outside_allowlist && <div className="err">Outside the allowed source paths</div>}
+                </dd>
+              </div>
+              <div className="fix-result-row"><dt>Change</dt><dd>{proposal.change}</dd></div>
+              <div className="fix-result-row fix-result-verify"><dt>How to verify</dt><dd>{proposal.verification}</dd></div>
             </>
           )}
         </dl>
-      )}
-      {!proposal && card?.family && bound && (
-        <p className="muted" style={{ padding: "0 10px 10px", margin: 0, fontSize: 12.5 }}>
-          No proposal yet — the operator is chosen, the edit is not written.
-        </p>
       )}
     </div>
   );
@@ -805,7 +782,8 @@ function matchesStepSearch(step, query) {
   return !query || `${step.step} ${step.name} ${step.agent || ""}`.toLowerCase().includes(query.toLowerCase());
 }
 
-function StepsView({ runId, steps, spans, onOpenSpan, onChanged, focus, showSpans = true }) {
+function StepsView({ run, steps, spans, onOpenSpan, onChanged, focus, showSpans = true }) {
+  const runId = run.id;
   const [selection, setSelection] = useState(() => ({ step: focus?.step ?? steps[0]?.step ?? null }));
   const selected = selection.step;
   const stepList = useRef(null);
@@ -884,8 +862,8 @@ function StepsView({ runId, steps, spans, onOpenSpan, onChanged, focus, showSpan
   const myMark = step?.marks?.find((m) => m.source === markSource);
   return (
     <div>
-      <LocalizeBar runId={runId} onChanged={onChanged} onPickStep={pickStep} />
-      <AnalyzeBar runId={runId} steps={steps} onChanged={onChanged} onPickStep={pickStep} />
+      <LocalizeBar runId={runId} steps={steps} onChanged={onChanged} onPickStep={pickStep} />
+      <AnalyzeBar run={run} steps={steps} onChanged={onChanged} onPickStep={pickStep} />
       <div className="steps-summary">
         <span><strong>{steps.length}</strong> steps</span>
         <span><strong>{agentMsgs}</strong> agent messages</span>
@@ -1109,10 +1087,13 @@ function Checkpoints({ run }) {
   );
 }
 
-function ForkDialog({ run, cp, mode, onClose }) {
+function ForkDialog({ run, cp, mode, suggestion, onClose }) {
   // The server lists what may be edited at this checkpoint: only what the step that just ran produced.
-  const editable = (cp.editable || []).map((e) => ({ path: e.path, value: e.value, type: e.type, description: e.description, choices: e.choices }));
-  const [edits, setEdits] = useState({});
+  const editable = (cp.editable || []).filter((e) => !suggestion || Object.hasOwn(suggestion.changes, e.path));
+  const [edits, setEdits] = useState(() => suggestion ? Object.fromEntries(editable.map((e) => {
+    const value = suggestion.changes[e.path];
+    return [e.path, e.type === "string" || (e.type === undefined && typeof e.value === "string") ? value : JSON.stringify(value, null, 2)];
+  })) : {});
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
@@ -1141,15 +1122,17 @@ function ForkDialog({ run, cp, mode, onClose }) {
             continues with <b>{cp.next.join(", ")}</b>{run.origin === "connected" ? "; the executor validates the values again. Lists are edited as JSON arrays." : "; later conditions are evaluated with the new value."}
             {editable.some((e) => e.choices) && <> Editing a routing decision (a field with fixed choices) changes where execution continues.</>}
           </div>
+          {suggestion && suggestion.reason && <p>{suggestion.reason}</p>}
           {editable.map((e) => (
             <Field key={e.path} label={e.path} hint={edits[e.path] !== undefined ? "edited" : e.description || ""}>
+              {suggestion && <span className="muted">Current value <code>{pretty(e.value)}</code></span>}
               {e.choices ? (
-                <select defaultValue={e.value ?? ""} onChange={(ev) => setEdits({ ...edits, [e.path]: ev.target.value })}>
+                <select defaultValue={edits[e.path] ?? e.value ?? ""} onChange={(ev) => setEdits({ ...edits, [e.path]: ev.target.value })}>
                   {!e.choices.includes(e.value) && <option value={e.value ?? ""}>{String(e.value ?? "")}</option>}
                   {e.choices.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               ) : (
-                <textarea rows={Math.min(8, Math.max(2, pretty(e.value).split("\n").length))} defaultValue={pretty(e.value)}
+                <textarea rows={Math.min(8, Math.max(2, (edits[e.path] ?? pretty(e.value)).split("\n").length))} defaultValue={edits[e.path] ?? pretty(e.value)}
                   onChange={(ev) => setEdits({ ...edits, [e.path]: ev.target.value })} />
               )}
             </Field>

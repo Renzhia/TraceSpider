@@ -9,9 +9,9 @@ import TraceInferenceStatus, { useTraceInference } from "../components/TraceInfe
 import { Badge, ErrorBox, Tabs } from "../components/ui.jsx";
 
 const FILTERS = [{ id: "all", label: "All" }, ...Object.entries(LINK_TYPE).map(([id, label]) => ({ id, label }))];
-const VIEWS = [{ key: "focus", label: "Focus" }, { key: "overview", label: "Overview" }];
-const SOURCES = [{ id: "rules", label: "Rule-based" }, { id: "model", label: "Model-inferred" },
-  { id: "longtraj", label: "LongTraj" }];
+const VIEWS = [{ key: "overview", label: "Overview" }, { key: "focus", label: "Focus" }];
+const SOURCES = [{ id: "longtraj", label: "LongTraj" }, { id: "rules", label: "Rule-based" },
+  { id: "model", label: "Model-inferred" }];
 const FIELD_LABEL = { input: "Request", output: "Response", agent: "Agent label", metadata: "Run metadata" };
 const TRACE_MIN_ZOOM = 0.03;
 const TRACE_FIT = { padding: { x: "7%", top: "7%", bottom: "17%" }, maxZoom: 1.4 };
@@ -35,7 +35,7 @@ function Evidence({ title, text }) {
   </div>;
 }
 
-function RelationshipEvidence({ relationship, title, index, runId, originalSteps = false }) {
+function RelationshipEvidence({ relationship, title, index, runId }) {
   const anchor = relationship.implementation_anchor;
   const showFields = relationship.evidence.some((item) => item.field !== "output");
   return <>
@@ -49,7 +49,7 @@ function RelationshipEvidence({ relationship, title, index, runId, originalSteps
     </div>
     {relationship.evidence.map((item, i) => {
       const step = stepLabel(index.get(item.step_id));
-      const evidenceTitle = originalSteps ? step + " · Original step" : showFields ? step + " · " + FIELD_LABEL[item.field] : step;
+      const evidenceTitle = showFields ? step + " · " + FIELD_LABEL[item.field] : step;
       return <Evidence key={i} title={evidenceTitle} text={item.excerpt} />;
     })}
     {anchor && <div className="trace-evidence">
@@ -61,8 +61,44 @@ function RelationshipEvidence({ relationship, title, index, runId, originalSteps
   </>;
 }
 
+function StepExcerpt({ node }) {
+  const responseLabel = { tool: "Tool output", agent: "Agent response" }[node.role] || "Output";
+  const label = node.response ? responseLabel : "Input";
+  return <Evidence title={stepLabel(node) + " · " + label} text={node.response || node.request} />;
+}
+
+function FlowInspector({ link, index, runId, counts }) {
+  const source = index.get(link.from);
+  const target = index.get(link.to);
+  const type = LINK_TYPE[link.kind];
+  return <>
+    <div className={"trace-relation kind-" + link.kind}>{type}</div>
+    <div className="trace-endpoints">
+      <TraceEndpoint name="Source" node={source} runId={runId} counts={counts} />
+      <span className="trace-endpoint-arrow" aria-hidden="true">→</span>
+      <TraceEndpoint name="Target" node={target} runId={runId} counts={counts} />
+    </div>
+    <dl className="trace-link-fields">
+      {link.label !== type && <div>
+        <dt>{link.kind === "data" ? "Related data" : "Related item"}</dt>
+        <dd>{link.label}</dd>
+      </div>}
+      <div>
+        <dt>Model explanation</dt>
+        <dd>{link.reason || "Unavailable"}</dd>
+      </div>
+    </dl>
+    <details className="trace-excerpts" key={link.id}>
+      <summary>Step excerpts</summary>
+      <StepExcerpt node={source} />
+      <StepExcerpt node={target} />
+    </details>
+  </>;
+}
+
 function LinkInspector({ link, index, runId, counts, modelInferred, longTraj }) {
-  const source = longTraj ? "LongTraj" : link.traceOnly ? "Trace evidence"
+  if (longTraj) return <FlowInspector link={link} index={index} runId={runId} counts={counts} />;
+  const source = link.traceOnly ? "Trace evidence"
     : modelInferred ? "Model-inferred" : link.confidence === "inferred" ? "Inferred" : "Recorded";
   return <>
     <div className="trace-link-meta">
@@ -75,12 +111,11 @@ function LinkInspector({ link, index, runId, counts, modelInferred, longTraj }) 
       <span className="trace-endpoint-arrow" aria-hidden="true">→</span>
       <TraceEndpoint name="Target" node={index.get(link.to)} runId={runId} counts={counts} />
     </div>
-    <RelationshipEvidence relationship={link} index={index} runId={runId} originalSteps={longTraj}
-      title={longTraj ? "LongTraj rationale" : link.kind === "control" ? "Trigger" : "Data reuse"} />
+    <RelationshipEvidence relationship={link} index={index} runId={runId}
+      title={link.kind === "control" ? "Trigger" : "Data reuse"} />
     {(link.additional_evidence || []).map((relationship) => (
       <RelationshipEvidence key={relationship.relation} relationship={relationship} index={index} runId={runId}
-        originalSteps={longTraj} title={relationship.label + " · " + (longTraj ? "LongTraj"
-          : relationship.confidence === "inferred" ? "Inferred" : "Recorded")} />
+       title={relationship.label + " · " + (relationship.confidence === "inferred" ? "Inferred" : "Recorded")} />
     ))}
     {link.traceEvidence && [link.traceEvidence, ...(link.traceEvidence.additional_evidence || [])].map((relationship) => (
       <RelationshipEvidence key={relationship.relation} relationship={relationship} index={index} runId={runId}
@@ -118,18 +153,37 @@ function routeQuery() {
   return new URLSearchParams(window.location.hash.split("?")[1]);
 }
 
-function readView() {
-  return routeQuery().get("view") === "overview" ? "overview" : "focus";
-}
-
 function readSource() {
   const source = routeQuery().get("source");
-  return SOURCES.some(({ id }) => id === source) ? source : "rules";
+  return SOURCES.some(({ id }) => id === source) ? source : "longtraj";
+}
+
+function readView() {
+  const query = routeQuery();
+  const view = query.get("view");
+  if (view === "focus" || view === "overview") return view;
+  return query.has("step") || query.has("span") ? "focus" : "overview";
+}
+
+function readFilter() {
+  const filter = routeQuery().get("filter");
+  return filter === "control" || filter === "data" ? filter : "all";
+}
+
+function updateRoute(changes) {
+  const query = routeQuery();
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === null) query.delete(key);
+    else query.set(key, value);
+  }
+  const path = window.location.hash.split("?")[0];
+  window.history.replaceState(null, "", path + "?" + query);
 }
 
 function startStep(trace) {
-  const requested = routeQuery().get("step");
-  return trace.steps.find((step) => String(step.step) === requested)?.id
+  const query = routeQuery();
+  return trace.steps.find((step) => step.id === query.get("span"))?.id
+    || trace.steps.find((step) => String(step.step) === query.get("step"))?.id
     || trace.focus?.step_id || trace.links[0]?.from || trace.steps[0]?.id;
 }
 
@@ -164,11 +218,11 @@ export default function HarnessPage({ runId }) {
   const [pickedStep, setPickedStep] = useState(false);
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState(false);
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState(readFilter);
   const [selection, setSelection] = useState(null);
   const [source, setSource] = useState(readSource);
   const [showTraceEvidence, setShowTraceEvidence] = useState(true);
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useState(true);
   const canvas = useRef(null);
   const modelInferred = source === "model";
   const longTraj = source === "longtraj";
@@ -176,7 +230,7 @@ export default function HarnessPage({ runId }) {
   const longtrajInference = useTraceInference(runId, longTraj, "longtraj");
   const longtrajResult = longtrajInference.state?.result;
   const anchor = longtrajResult?.anchor_ids?.[0];
-  const center = longTraj && !pickedStep && !routeQuery().has("step") && !trace?.focus?.step_id && anchor
+  const center = longTraj && !pickedStep && !routeQuery().has("step") && !routeQuery().has("span") && !trace?.focus?.step_id && anchor
     ? anchor : selectedStep;
 
   useEffect(() => {
@@ -195,8 +249,8 @@ export default function HarnessPage({ runId }) {
     const syncFocus = () => {
       if (window.location.hash.split("?")[0] !== "#/harness/" + runId) return;
       setView(readView()); setCenter(startStep(trace)); setQuery(""); setExpanded(false);
-      if (routeQuery().has("source")) setSource(readSource());
-      setFilter("all"); setSelection(null); setPickedStep(false); setShowAll(false);
+      setSource(readSource());
+      setFilter(readFilter()); setSelection(null); setPickedStep(false); setShowAll(true);
     };
     window.addEventListener("hashchange", syncFocus);
     return () => window.removeEventListener("hashchange", syncFocus);
@@ -214,10 +268,8 @@ export default function HarnessPage({ runId }) {
   const scopedOverview = overview && longTraj && !showAll;
   const scope = useMemo(() => {
     if (!projection || !center || (overview && !scopedOverview)) return null;
-    if (!longTraj) return neighborhood(projection, center, expanded, filter);
-    const filtered = { ...projection, links: projection.links.filter((link) => filter === "all" || link.kind === filter) };
-    return neighborhood(filtered, center, scopedOverview || expanded, filter,
-      { hops: scopedOverview || expanded ? 2 : 1, upstream: scopedOverview });
+    const links = projection.links.filter((link) => filter === "all" || link.kind === filter);
+    return neighborhood({ ...projection, links }, center, expanded || scopedOverview);
   }, [projection, center, expanded, filter, overview, longTraj, scopedOverview]);
   const overviewLinks = useMemo(() => scopedOverview ? scope?.links || []
     : (projection?.links || []).filter((link) => filter === "all" || link.kind === filter),
@@ -271,9 +323,9 @@ export default function HarnessPage({ runId }) {
   }, []);
 
   const jumpToStep = (id) => {
-    setCenter(id); setQuery(""); setExpanded(false); setSelection(null); setPickedStep(true);
+    setCenter(id); setQuery(""); setExpanded(false); setSelection(null); setPickedStep(true); updateRoute({ view, span: id, step: null });
   };
-  const focusOn = (id) => { jumpToStep(id); setView("focus"); };
+  const focusOn = (id) => { jumpToStep(id); setView("focus"); updateRoute({ view: "focus" }); };
 
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
   if (!trace) return <div className="page muted" role="status">Loading trace…</div>;
@@ -288,7 +340,7 @@ export default function HarnessPage({ runId }) {
       <header className="page-head">
         <div>
           <a className="trace-back" href={"#/runs/" + runId}>← Back to run</a>
-          <h1>Flow graph</h1>
+          <h1>Trace Flow</h1>
           <p className="trace-name">{displayTraceName(trace.trace_name, "Execution trace")}</p>
         </div>
         {root && <a className="trace-root-link" href={runUrl(runId, root, counts)}>
@@ -297,7 +349,7 @@ export default function HarnessPage({ runId }) {
       </header>
 
       <Tabs tabs={VIEWS} value={view} onChange={(next) => {
-        if (next !== view) { setView(next); setSelection(null); }
+        if (next !== view) { setView(next); updateRoute({ view: next }); setSelection(null); }
       }} />
 
       <div className="trace-source-bar">
@@ -305,7 +357,7 @@ export default function HarnessPage({ runId }) {
           {SOURCES.map(({ id, label }) => (
             <button type="button" key={id} className="trace-filter" aria-pressed={source === id}
               onClick={() => {
-                if (source !== id) { setSource(id); setSelection(null); setExpanded(false); setShowAll(false); }
+                if (source !== id) { setSource(id); updateRoute({ source: id }); setSelection(null); setExpanded(false); setShowAll(true); }
               }}>
               {label}
             </button>
@@ -329,7 +381,7 @@ export default function HarnessPage({ runId }) {
               {FILTERS.map(({ id, label }) => (
                 <button type="button" key={id} className={"trace-filter kind-" + id}
                   aria-pressed={filter === id} onClick={() => {
-                    if (filter !== id) { setFilter(id); setSelection(null); }
+                    if (filter !== id) { setFilter(id); updateRoute({ filter: id }); setSelection(null); }
                   }}>
                   {id !== "all" && <span className="trace-key" aria-hidden="true" />}{label}
                 </button>
@@ -358,7 +410,7 @@ export default function HarnessPage({ runId }) {
               {overview && longTraj && longtrajResult && (
                 <button type="button" className="small" aria-pressed={showAll}
                   onClick={() => { setShowAll(!showAll); setSelection(null); }}>
-                  {showAll ? "Show upstream links" : "Show all links"}
+                  {showAll ? "Show nearby links" : "Show all links"}
                 </button>
               )}
               {root && root.id !== center && (
@@ -403,7 +455,7 @@ export default function HarnessPage({ runId }) {
               <span>{scope?.nodes.length || 0} steps · {visibleLinks.length} links
                 {scope?.limited ? " · Change focus to see more" : ""}</span>
             )}
-            <span>{scopedOverview && chosen ? "Upstream of " + stepLabel(chosen) : overview ? "Select a step to open Focus" : visibleLinks.length
+            <span>{scopedOverview && chosen ? "Near " + stepLabel(chosen) : overview ? "Select a step to open Focus" : visibleLinks.length
               ? "Select an arrow to inspect its evidence" : "No relationships match the current filter"}</span>
           </div>
         </section>

@@ -37,18 +37,18 @@ function layoutRanges(steps, links, size) {
   return { ranges, locations };
 }
 
-function arc(from, to, direction, offset) {
+function arc(from, to, direction, lane) {
   const distance = Math.abs(to - from);
-  const rise = Math.min(39, 10 + distance * 0.18 + offset * 6);
+  const rise = Math.min(28, 10 + distance * 0.18) + lane * 14;
   const y = AXIS + direction * 5;
   const bend = y + direction * rise;
   return ["M", from, y, "C", from, bend, to, bend, to, y].join(" ");
 }
 
-function continuation(point, width, direction, side, offset) {
+function continuation(point, width, direction, side, lane) {
   const inward = point > width - 90 ? -1 : 1;
   const y = AXIS + direction * 5;
-  const labelY = AXIS + direction * (25 + offset * 10);
+  const labelY = AXIS + direction * (18 + lane * 26);
   const end = point + inward * 13;
   const path = side === "out"
     ? ["M", point, y, "Q", point, labelY, end, labelY].join(" ")
@@ -56,19 +56,21 @@ function continuation(point, width, direction, side, offset) {
   return { path, x: end + inward * 7, y: labelY + 4, anchor: inward === 1 ? "start" : "end" };
 }
 
-function RangeLink({ edge, xAt, width, markers, active, muted, offset, onLink }) {
+function RangeLink({ edge, xAt, width, markers, active, muted, offset, count, onLink }) {
   const { link, from, to, side } = edge;
   const direction = link.kind === "control" ? -1 : 1;
   const cross = side !== "both";
   const x = xAt(side === "in" ? to.index : from.index);
   const remote = side === "in" ? from.step : to.step;
-  const end = cross ? continuation(x, width, direction, side, offset % 2) : null;
-  const path = end?.path || arc(x, xAt(to.index), direction, offset % 4);
+  const lane = count === 1 ? 0.5 : offset / (count - 1);
+  const end = cross ? continuation(x, width, direction, side, lane) : null;
+  const path = end?.path || arc(x, xAt(to.index), direction, lane);
   const name = LINK_TYPE[link.kind] + " " + stepLabel(from.step) + " → " + stepLabel(to.step) + ": " + link.label;
   const label = cross ? name + (side === "out" ? " · Outgoing" : " · Incoming") : name;
   return (
     <g className={"trace-overview-link kind-" + link.kind + (active ? " is-selected" : muted ? " is-muted" : "")}
       role="button" tabIndex={0} aria-label={label} aria-pressed={active}
+      data-link-id={link.id} data-source={link.from} data-target={link.to} data-kind={link.kind}
       onClick={() => onLink(link.id)} onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
@@ -76,7 +78,8 @@ function RangeLink({ edge, xAt, width, markers, active, muted, offset, onLink })
         }
       }}>
       <title>{label}</title>
-      <path className="trace-overview-stroke" d={path} markerEnd={"url(#" + markers + "-" + link.kind + ")"} />
+      <path className="trace-overview-stroke" d={path}
+        markerEnd={side !== "out" ? "url(#" + markers + "-" + link.kind + ")" : undefined} />
       <path className="trace-overview-hit" d={path} />
       {end && (active || offset < 2) && <text className="trace-overview-cross-label" x={end.x} y={end.y} textAnchor={end.anchor}>
         {side === "out" ? "To " : "From "}{stepLabel(remote)}
@@ -90,21 +93,23 @@ function RangePlot({ range, size, width, markers, connected, center, selected, t
   const selectedPoints = selected ? new Set([selected.from, selected.to]) : new Set();
   const endpointIndexes = range.steps.flatMap((step, index) => selectedPoints.has(step.id) ? [index] : []);
   const focusIndex = range.steps.findIndex((step) => step.id === center);
-  const countByStart = new Map();
+  const lanes = new Map();
   const edges = range.edges.map((edge) => {
-    const key = edge.link.kind + ":" + edge.side + ":" + (edge.side === "in" ? edge.to.index : edge.from.index);
-    const offset = countByStart.get(key) || 0;
-    countByStart.set(key, offset + 1);
-    return { edge, offset };
+    const points = edge.side === "both" ? [edge.from.index, edge.to.index]
+      : [edge.side === "in" ? edge.to.index : edge.from.index];
+    const key = [edge.link.kind, edge.side, ...points].join(":");
+    const offset = lanes.get(key) || 0;
+    lanes.set(key, offset + 1);
+    return { edge, offset, key };
   });
   edges.sort((first, second) => Number(first.edge.link.id === selected?.id) - Number(second.edge.link.id === selected?.id));
   return (
     <svg className="trace-range-plot" width={width} height={HEIGHT} viewBox={"0 0 " + width + " " + HEIGHT}
       aria-label={stepLabel(range.steps[0]) + " to " + stepLabel(range.steps.at(-1))}>
       <line className="trace-overview-axis" x1={xAt(0)} x2={xAt(range.steps.length - 1)} y1={AXIS} y2={AXIS} />
-      {edges.map(({ edge, offset }) => (
+      {edges.map(({ edge, offset, key }) => (
         <RangeLink key={edge.link.id} edge={edge} xAt={xAt} width={width} markers={markers}
-          active={edge.link.id === selected?.id} muted={Boolean(selected)} offset={offset} onLink={onLink} />
+          active={edge.link.id === selected?.id} muted={Boolean(selected)} offset={offset} count={lanes.get(key)} onLink={onLink} />
       ))}
       {range.steps.map((step, index) => {
         const x = xAt(index);

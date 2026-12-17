@@ -190,6 +190,12 @@ class StudioStore:
         item["pause_requested"] = bool(item["pause_requested"])
         return item
 
+    def has_synthetic_timing(self, run_id: str) -> bool:
+        return bool(self._query(
+            """SELECT 1 FROM spans WHERE run_id=?
+               AND json_extract(attributes, '$."conversion.timing"') LIKE 'synthetic:%' LIMIT 1""",
+            (run_id,)))
+
     def list_runs(self, *, workflow_id: str | None = None, origin: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
         sql, args = "SELECT * FROM runs WHERE 1=1", []
         if workflow_id:
@@ -205,6 +211,8 @@ class StudioStore:
             item = self._run(row)
             item.pop("definition", None)
             item["span_count"] = self._query("SELECT COUNT(*) c FROM spans WHERE run_id=?", (item["id"],))[0]["c"]
+            if item["origin"] == "external":
+                item["synthetic_timing"] = self.has_synthetic_timing(item["id"])
             result.append(item)
         return result
 

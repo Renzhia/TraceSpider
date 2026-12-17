@@ -83,6 +83,15 @@ export function duration(start, end) {
   return `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`;
 }
 
+export function runTiming(run) {
+  const imported = run.origin === "external" && (run.synthetic_timing || !run.started_at);
+  return {
+    label: imported ? "Imported" : "Started",
+    date: imported ? run.created_at : run.started_at || run.created_at,
+    elapsed: imported ? null : duration(run.started_at, run.ended_at),
+  };
+}
+
 export function pretty(value) {
   if (value === null || value === undefined) return "—";
   if (typeof value === "string") return value;

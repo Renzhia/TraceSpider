@@ -411,12 +411,12 @@ def _corrects_failed_action(failure: _ToolFailure, before: tuple[str, str],
     return None
 
 
-def _focus(steps: list[Record], marks: list[Record], analysis: Record) -> Record | None:
+def trace_focus(steps: list[Record], marks: list[Record], analysis: Record) -> Record | None:
     number = analysis.get("responsible_step")
     match = next((step for step in steps if step["step"] == number), None)
     if match is not None:
         return {"step_id": match["span_id"], "step": number, "headline": analysis.get("headline") or ""}
-    marks = sorted((mark for mark in marks if mark.get("source") in {"located", "critical", "diagnosed"}),
+    marks = sorted((mark for mark in marks if mark.get("source") in {"located", "critical", "diagnosed", "longtraj"}),
                    key=lambda mark: mark.get("created_at") or "", reverse=True)
     for mark in marks:
         match = next((step for step in steps if step["step"] == mark["step"]), None)
@@ -651,6 +651,23 @@ def _group_links(links: list[TraceLink]) -> list[TraceLink]:
                      for link in group if link is not primary]
         grouped.append({**primary, "additional_evidence": secondary} if secondary else primary)
     return grouped
+
+
+def trace_steps(steps: list[Record], spans: list[Record]) -> list[TraceStep]:
+    span_by_id = {span["id"]: span for span in spans}
+    nodes: list[TraceStep] = []
+    for step in steps:
+        span_id = step["span_id"]
+        role = _role(step)
+        agent = str(step.get("agent") or "")
+        action = _action(step) if role == "agent" else None
+        handoff = _HANDOFF.fullmatch(agent) if role == "agent" else None
+        calls = _declared_calls(step, span_by_id.get(span_id, {})) if role == "agent" else []
+        nodes.append({"id": span_id, "span_id": span_id, "step": step["step"], "role": role,
+                      "label": _label(step, role, action, handoff, calls), "agent": agent,
+                      "status": step.get("status"), "request": _excerpt(step.get("input")),
+                      "response": _excerpt(step.get("output"))})
+    return nodes
 
 
 def project_trace_links(steps: list[Record], spans: list[Record], *,
@@ -1080,4 +1097,4 @@ def project_trace_links(steps: list[Record], spans: list[Record], *,
 
     evidence_links = [link for link in links.values() if link["relation"] in _TRACE_EVIDENCE_RELATIONS]
     return {"steps": nodes, "links": _group_links(list(links.values())),
-            "focus": _focus(steps, marks or [], analysis or {}), "evidence_links": _group_links(evidence_links)}
+            "focus": trace_focus(steps, marks or [], analysis or {}), "evidence_links": _group_links(evidence_links)}

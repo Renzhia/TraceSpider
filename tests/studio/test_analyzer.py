@@ -11,7 +11,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from m1_local.studio import analyzer
+from m1_local.studio import analyzer, localizer
 from m1_local.studio.app import create_app
 
 BASE = "http://127.0.0.1:8100"
@@ -65,6 +65,50 @@ def test_steps_excerpt_keeps_a_tool_call_well_formed_when_it_clips():
     assert args["checks"][:3] == ["a", "b", "c"] and args["checks"][-1].startswith("…(1 more")
     # a record without declared calls still renders its text, as before
     assert "我先读一下文件" in analyzer._steps_excerpt([{"step": 3, "output": "我先读一下文件"}])
+
+
+def test_analysis_includes_workflow_inputs_and_structured_node_outputs():
+    class WorkflowStore:
+        def spans(self, run_id):
+            return []
+
+        def get_run(self, run_id):
+            return {"input": {"question": "How can I get my money back?"}}
+
+    task = analyzer.task_description(WorkflowStore(), "run_support")
+    steps = [
+        {"step": 1, "kind": "agent", "agent": "classify", "output": {"category": "general"}},
+        {"step": 2, "kind": "tool", "agent": "lookup", "input": {"category": "general", "checkpoint_in": "opaque"},
+         "output": {"facts": ["Support hours"]}},
+    ]
+    localization = localizer.build_request(steps, task, "run_support")
+    assert localization["task_description"] == task
+    assert [step["content"] for step in localization["steps"]] == [
+        '{"category": "general"}', '{"facts": ["Support hours"]}',
+    ]
+    workflow = localizer.build_request(
+        steps, task, "run_support", workflow=True,
+        workflow_fields=[{"path": "category", "description": "Classifier result", "value": "general"},
+                         {"path": "source", "description": "Knowledge-base source"}],
+        checkpoint_states={"opaque": {"category": "billing", "source": "general_kb", "unlisted": "skip"}},
+    )
+    assert workflow["meta"] == {
+        "trajectory_kind": "workflow",
+        "workflow_fields": [{"path": "category", "description": "Classifier result"},
+                            {"path": "source", "description": "Knowledge-base source"}],
+    }
+    assert [step["role"] for step in workflow["steps"]] == ["assistant", "tool"]
+    assert json.loads(workflow["steps"][1]["content"]) == {
+        "input": {"category": "general", "source": "general_kb"}, "output": {"facts": ["Support hours"]},
+    }
+    prompt = analyzer.build_prompt(steps, task, "generated shell summary", "generated shell events", [], workflow=True)
+    assert '"question": "How can I get my money back?"' in prompt
+    assert '"responsible_step"' in prompt
+    assert 'step 1 [agent] classify: {"category": "general"}' in prompt
+    assert 'step 2 [tool] lookup: {"facts": ["Support hours"]}' in prompt
+    assert "generated shell" not in prompt
+    older_response = {"root_cause_chain": [{"step": 2, "what": "Read the general knowledge base"}]}
+    assert analyzer.normalize(older_response, steps, hints=[])["responsible_step"] == 2
 
 
 def test_build_trajectory_maps_steps_to_mini_swe_format():

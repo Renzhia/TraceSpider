@@ -13,14 +13,15 @@ export const stepLabel = (node) => "S" + node.step;
 
 function labelWidth(link) {
   const text = [...link.label].reduce((width, char) => width + (char.charCodeAt(0) > 127 ? 13 : 7), 16);
-  return Math.min(210, text + (link.confidence === "inferred" ? 48 : 0));
+  return Math.min(210, text);
 }
 
-export function neighborhood(trace, center, expanded, filter, { hops = expanded ? 4 : 2, upstream = false } = {}) {
+export function neighborhood(trace, center, expanded) {
+  const hops = expanded ? 2 : 1;
   const limit = expanded ? 24 : 12;
   const incident = new Map(trace.steps.map((node) => [node.id, []]));
   for (const link of trace.links) {
-    if (!upstream) incident.get(link.from)?.push(link.to);
+    incident.get(link.from)?.push(link.to);
     incident.get(link.to)?.push(link.from);
   }
   const around = new Set([center]);
@@ -34,8 +35,7 @@ export function neighborhood(trace, center, expanded, filter, { hops = expanded 
   }
   const order = new Map(trace.steps.map((node, index) => [node.id, index]));
   const links = trace.links.filter((link) => around.has(link.from) && around.has(link.to)
-    && (hops !== 1 || link.from === center || link.to === center)
-    && (filter === "all" || filter === link.kind))
+    && (expanded || link.from === center || link.to === center))
     .sort((a, b) => order.get(a.from) - order.get(b.from) || a.kind.localeCompare(b.kind));
   const visible = new Set([center, ...links.flatMap((link) => [link.from, link.to])]);
   return { nodes: trace.steps.filter((node) => visible.has(node.id)), links, limited };
@@ -73,16 +73,15 @@ function roundedPath(section) {
   return path + " L " + format(points.at(-1));
 }
 
-function routedLink(sections, label, parallel, kind, selected) {
+function routedLink(sections, label, offset, selected) {
   const section = sections[0];
   const position = label && { x: label.x + label.width / 2, y: label.y + label.height / 2 };
   const midpoint = section && {
     x: (section.startPoint.x + section.endPoint.x) / 2,
     y: (section.startPoint.y + section.endPoint.y) / 2,
   };
-  if (parallel && sections.length === 1 && !section.bendPoints?.length) {
+  if (offset && sections.length === 1 && !section.bendPoints?.length) {
     const { startPoint: start, endPoint: end } = section;
-    const offset = kind === "control" ? -32 : 32;
     const dx = (end.x - start.x) / 3;
     return {
       path: `M ${start.x} ${start.y} C ${start.x + dx} ${start.y + offset}, ${end.x - dx} ${end.y + offset}, ${end.x} ${end.y}`,
@@ -103,7 +102,6 @@ function TraceLinkEdge({ id, data, markerEnd, selected, style }) {
             style={{ left: data.labelPosition.x, top: data.labelPosition.y }}
             tabIndex={-1} onClick={() => data.select(id)}>
             {data.link.label}
-            {data.link.confidence === "inferred" && <span>Inferred</span>}
           </button>
         </EdgeLabelRenderer>
       )}
@@ -148,9 +146,9 @@ export function useTraceLayout(scope, center, selectLink, selectedLink) {
     const pairs = new Map();
     for (const link of scope.links) {
       const pair = link.from + ":" + link.to;
-      const kinds = pairs.get(pair) || [];
-      kinds.push(link.kind);
-      pairs.set(pair, kinds);
+      const parallel = pairs.get(pair) || [];
+      parallel.push(link.id);
+      pairs.set(pair, parallel);
     }
     return {
       nodes: (result.graph.children || []).map(({ id, x, y }) => ({
@@ -166,15 +164,15 @@ export function useTraceLayout(scope, center, selectLink, selectedLink) {
         const target = nodes.get(link.to);
         const selected = id === selectedLink;
         const color = LINK_COLOR[link.kind];
-        const kinds = pairs.get(link.from + ":" + link.to);
-        const parallel = kinds.length === 2 && kinds[0] !== kinds[1];
+        const parallel = pairs.get(link.from + ":" + link.to);
+        const offset = (parallel.indexOf(id) - (parallel.length - 1) / 2) * 48;
         return {
           id, type: "traceLink", source: link.from, target: link.to, selected, zIndex: selected ? 1 : 0,
           ariaLabel: LINK_TYPE[link.kind] + " " + stepLabel(source) + " → " + stepLabel(target) + " " + link.label,
           markerEnd: { type: MarkerType.ArrowClosed, width: 23, height: 23, markerUnits: "userSpaceOnUse", color },
           style: { stroke: color, strokeWidth: "var(--trace-edge-width)", opacity: picked && !selected ? 0.72 : 1,
             strokeDasharray: link.kind === "data" ? "9 5" : undefined },
-          data: { ...routedLink(sections, labels[0], parallel, link.kind, selected), link, select: selectLink },
+          data: { ...routedLink(sections, labels[0], offset, selected), link, select: selectLink },
         };
       }),
     };

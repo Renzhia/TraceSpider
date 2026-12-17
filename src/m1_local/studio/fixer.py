@@ -3,8 +3,8 @@
 The analysis says *why* a step is wrong; this says *what would change it*. HarnessFix divides that
 labour: the operator registry is a deterministic table (18 operator families, each with the defect
 classes it answers, the metric it moves, the paths it may touch, static checks, rollback conditions
-and an acceptance threshold), and only the writing of the concrete change needs a model. So the panel
-opens with the table's answer — free, instant, reproducible — and the model call is one button away.
+and an acceptance threshold), and only the writing of the concrete change needs a model. The panel
+opens with the recommendation from the analysis. The registry constrains proposal generation.
 
 Deliberately stops at prose: no patch, no diff, no plan/spec with several fixes. A proposal is one
 change in one file at one symbol, the same way the analysis is one root cause at one step. Whether
@@ -231,6 +231,19 @@ def _explanation_of(analysis: dict[str, Any]) -> str:
         halves = [str(analysis.get(key) or "").strip()
                   for key in ("failure_reason", "agent_design_issue")]
     return "\n\n".join(half for half in halves if half)
+
+
+def repair_direction(analysis: dict[str, Any]) -> str:
+    """Read the suggested change in the analysis, including older saved formats."""
+    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+(?=[A-Z])|(?<=[。！？])",
+                                                    _explanation_of(analysis)) if part.strip()]
+    # Current analysis prompts reserve the final sentence for a suggested change.
+    if analysis.get("explanation") and len(sentences) >= 3:
+        return sentences[-1]
+    for sentence in reversed(sentences):
+        if re.search(r"\b(?:should|must|needs? to)\b|应当|应该|必须|需要", sentence, re.IGNORECASE):
+            return sentence
+    return ""
 
 
 # --------------------------------------------------------------------------- targets

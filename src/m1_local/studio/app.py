@@ -10,12 +10,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from ..build_info import capture_build_info
 from . import analyzer
+from . import checkpoint_fork
 from . import fixer
 from . import localizer, model_settings
 from . import trace_links
@@ -59,9 +61,15 @@ class ReplayBody(BaseModel):
     checkpoint_id: str = Field(min_length=1, max_length=200)
 
 
+class LocalizationSettings(BaseModel):
+    use_shared_provider: bool = False
+    model: str = Field(default="", max_length=120)
+
+
 class ProviderSettings(BaseModel):
     base_url: str = Field(default="", max_length=300)
     default_model: str = Field(default="", max_length=120)
+    localization: LocalizationSettings | None = None
 
 
 class LaunchBody(BaseModel):
@@ -200,8 +208,17 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
 
     launcher = Launcher(store, f"http://127.0.0.1:{port}/v1/traces")
     connected = ConnectedService(store, studio_port=port, data_root=data_dir / "connected")
+
+    def localization_options() -> dict[str, str]:
+        saved = store.get_settings().get("provider") or {}
+        choice = saved.get("localization") or {}
+        if choice.get("use_shared_provider"):
+            provider = ProviderConfig.from_env(saved)
+            return {"model": provider.default_model, "base_url": provider.base_url, "api_key": provider.api_key or ""}
+        return {"model": choice["model"]} if choice.get("model") else {}
+
     trace_inference = TraceInference(data_dir / "htir-experiments")
-    longtraj_inference = LongTrajInference(data_dir / "htir-longtraj")
+    longtraj_inference = LongTrajInference(data_dir / "htir-longtraj", model_options=localization_options)
     token = secrets.token_urlsafe(32)
     build = capture_build_info("studio")
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -247,9 +264,13 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
     # ------------------------------------------------------------------ meta
     @app.get("/api/meta")
     async def meta() -> dict[str, Any]:
-        cfg = ProviderConfig.from_env(store.get_settings().get("provider"))
+        settings = store.get_settings().get("provider") or {}
+        cfg = ProviderConfig.from_env(settings)
+        choice = settings.get("localization") or {}
         return {"local_execution": engine is not None, "csrf_token": token, "build": build, "recovered_runs": getattr(app.state, "recovered", []),
                 "provider": {"openai_key_configured": bool(cfg.api_key), "base_url": cfg.base_url, "default_model": cfg.default_model},
+                "localization": {"use_shared_provider": choice.get("use_shared_provider", False),
+                                 "model": choice.get("model", ""), "configured_model": localizer.configured_model()},
                 "otlp_endpoint": f"http://127.0.0.1:{port}/v1/traces"}
 
     @app.get("/api/health")
@@ -286,9 +307,15 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
 
     @app.put("/api/settings/provider")
     async def set_provider(body: ProviderSettings) -> dict[str, Any]:
-        if body.base_url and not body.base_url.startswith(("http://", "https://")):
+        base_url = body.base_url.strip()
+        if base_url and not base_url.startswith(("http://", "https://")):
             raise HTTPException(422, "base_url must start with http:// or https://")
-        store.set_setting("provider", body.model_dump())
+        saved = store.get_settings().get("provider") or {}
+        provider = {**saved, "base_url": base_url, "default_model": body.default_model.strip()}
+        if body.localization is not None:
+            provider["localization"] = {"use_shared_provider": body.localization.use_shared_provider,
+                                        "model": body.localization.model.strip()}
+        store.set_setting("provider", provider)
         return await meta()
 
     # ------------------------------------------------------------- workflows
@@ -367,6 +394,8 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
                 run = await connected.sync(run_id)
             except (ConnectorError, ConnectorNotFound) as exc:
                 run = {**run, "connector_unavailable": str(exc)}
+        if run["origin"] == "external":
+            run["synthetic_timing"] = store.has_synthetic_timing(run_id)
         parent = store.get_run(run["parent_run_id"]) if run.get("parent_run_id") else None
         return {**run, "active": (engine is not None and engine.is_active(run_id)) or connected.is_polling(run_id), "children": store.children(run_id),
                 "parent": {"id": parent["id"], "status": parent["status"]} if parent else None}
@@ -464,7 +493,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
     @app.get("/api/localize/info")
     async def localize_info() -> dict[str, Any]:
         """Whether the localisation tool can run here, plus its default profile / mark source."""
-        return localizer.describe()
+        return localizer.describe(localization_options())
 
     @app.post("/api/runs/{run_id}/localize")
     async def localize_run(run_id: str, body: LocalizeBody) -> dict[str, Any]:
@@ -472,13 +501,22 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
 
         The tool reads the same steps the Steps tab shows, so the step it names is a step number of this run.
         """
-        _run(run_id)
+        run = _run(run_id)
         steps = build_steps(tree_order(store.spans(run_id)))
         if not steps:
             raise HTTPException(400, "this run has no steps to localise")
+        checkpoints = {}
+        caps = run.get("capabilities") or {}
+        if (run["origin"] == "connected" and caps.get("checkpoint") and caps.get("fork_fields")
+                and localizer.route_for(steps) == localizer.ROUTE_MAIN and not body.dry_run):
+            try:
+                checkpoints = {item["checkpoint_id"]: item["state"] for item in await connected.checkpoints(run_id)}
+            except (ConnectorError, ConnectorNotFound):
+                pass  # The mirrored trace still provides enough input to run localization offline.
         try:
             return localizer.start(store, run_id, steps, localizer.task_description(store, run_id),
-                                   source=body.source or None, dry_run=body.dry_run)
+                                   source=body.source or None, dry_run=body.dry_run, trace_inference=longtraj_inference,
+                                   model_options=localization_options(), checkpoint_states=checkpoints)
         except RuntimeError as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -567,21 +605,23 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
         return fixer.resolve(store, _run(run_id))
 
     @app.get("/api/runs/{run_id}/fix")
-    async def fix_recent(run_id: str, step: int | None = Query(default=None)) -> dict[str, Any]:
-        """Stored proposals + a freshly computed operator card.
-
-        The card is derived from the newest analysis, so the panel can show which operator answers
-        this defect before anyone spends a model call — and still can after a restart, when the
-        in-memory proposal tasks are gone. Without a bound harness the card carries the direction
-        only: no whitelist, no files.
-        """
+    async def fix_recent(run_id: str, step: int | None = Query(default=None),
+                         analysis_task_id: str | None = Query(default=None, max_length=60)) -> dict[str, Any]:
+        """Read the repair direction and stored proposals for an analysis."""
         run = _run(run_id)
         harness = fixer.resolve(store, run)
         records = store.analyses(run_id)
-        analysis = records[-1]["result"] if records else None
-        if step is not None:
-            analysis = next((r["result"] for r in reversed(records)
-                             if r["result"].get("responsible_step") == step), analysis)
+        record = records[-1] if records else None
+        proposals = store.fixes(run_id)
+        if analysis_task_id is not None:
+            record = next((item for item in records if item["task_id"] == analysis_task_id), None)
+            if record is None:
+                raise HTTPException(404, "Root cause analysis not found for this run.")
+            proposals = [item for item in proposals if item["result"].get("analysis_task_id") == analysis_task_id]
+        elif step is not None:
+            record = next((item for item in reversed(records)
+                           if item["result"].get("responsible_step") == step), record)
+        analysis = record["result"] if record else None
         card = None
         reason = ""
         if analysis is not None:
@@ -589,9 +629,10 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
                 card = fixer.operator_card(analysis, harness=harness)
             except RuntimeError as exc:     # HarnessFix missing: the panel still shows the proposals
                 reason = str(exc)
-        return {"tasks": fixer.recent(run_id), "records": store.fixes(run_id), "operator": card,
+        return {"tasks": fixer.recent(run_id), "records": proposals, "operator": card,
                 "operator_reason": reason, "harness": harness,
-                "analysis_task_id": records[-1]["task_id"] if records else None,
+                "repair_direction": fixer.repair_direction(analysis) if analysis else "",
+                "analysis_task_id": record["task_id"] if record else None,
                 "analysis_step": (analysis or {}).get("responsible_step")}
 
     @app.post("/api/runs/{run_id}/fix")
@@ -621,7 +662,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
         except KeyError:
             raise HTTPException(404, "no such fix task") from None
 
-    # ---------------------------------------------------------- HTIR TraceSteps / TraceLinks
+    # ----------------------------------------------------------------- Trace Flow
     @app.get("/api/runs/{run_id}/htir")
     async def run_htir(run_id: str) -> JSONResponse:
         """Evidence-linked execution steps from the run's recorded spans."""
@@ -639,6 +680,27 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
         )
         trace_name = run["workflow_name"] or run["integration"] or run_id
         return JSONResponse(content={**data, "trace_name": trace_name}, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/runs/{run_id}/trace-flow")
+    async def run_trace_flow(run_id: str) -> JSONResponse:
+        """Read the saved relationships and their original execution steps."""
+        run = _run(run_id)
+        spans = tree_order(store.spans(run_id))
+        steps = build_steps(spans)
+        if not steps:
+            raise HTTPException(400, "this run has no steps to project")
+        result = longtraj_inference.read(run_id, steps)
+        analyses = store.analyses(run_id)
+        latest = (analyses[-1] if analyses else {}) or {}
+        data = {
+            "trace_name": run["workflow_name"] or run["integration"] or run_id,
+            "steps": trace_links.trace_steps(steps, spans),
+            "links": result["links"] if result else [],
+            "anchor_ids": result["anchor_ids"] if result else [],
+            "has_flow": result is not None,
+            "focus": trace_links.trace_focus(steps, store.step_marks(run_id), analyzer.derived(latest.get("result") or {})),
+        }
+        return JSONResponse(content=data, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/runs/{run_id}/htir/inference")
     async def htir_inference_status(run_id: str) -> JSONResponse:
@@ -660,10 +722,10 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
 
 
     @app.get("/api/runs/{run_id}/htir/longtraj")
-    async def htir_longtraj_status(run_id: str) -> JSONResponse:
+    async def htir_longtraj_status(run_id: str, summary: bool = False) -> JSONResponse:
         _run(run_id)
         steps = build_steps(tree_order(store.spans(run_id)))
-        return JSONResponse(content=longtraj_inference.status(run_id, steps), headers={"Cache-Control": "no-store"})
+        return JSONResponse(content=longtraj_inference.status(run_id, steps, summary=summary), headers={"Cache-Control": "no-store"})
 
     @app.post("/api/runs/{run_id}/htir/longtraj", status_code=202)
     async def start_htir_longtraj(run_id: str) -> dict[str, Any]:
@@ -676,6 +738,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
 
+    @app.post("/api/runs/{run_id}/htir/inference/import", include_in_schema=False)
     @app.post("/api/runs/{run_id}/htir/longtraj/import")
     async def import_htir_longtraj(run_id: str, body: TraceFileBody) -> dict[str, Any]:
         _run(run_id)
@@ -728,6 +791,36 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
         if engine is None:
             return {"supported": False, "items": [], "reason": AGENTS_HINT}
         return {"supported": True, "items": await engine.checkpoints(run_id)}
+
+    @app.post("/api/runs/{run_id}/checkpoints/suggest-fork")
+    async def suggest_checkpoint_fork(run_id: str, analysis_task_id: str = Query(min_length=1, max_length=120)) -> dict[str, Any]:
+        run = _run(run_id)
+        if run["origin"] == "external" or not (run.get("capabilities") or {}).get("fork"):
+            raise HTTPException(409, "This run does not support checkpoint forks.")
+        record = next((record for record in store.analyses(run_id) if record["task_id"] == analysis_task_id), None)
+        if record is None:
+            raise HTTPException(404, "Root cause analysis not found for this run.")
+        analysis = analyzer.derived(record["result"])
+        spans = tree_order(store.spans(run_id))
+        matches = [step for step in build_steps(spans) if step["step"] == analysis.get("responsible_step")]
+        if len(matches) != 1:
+            raise HTTPException(409, "The root cause step could not be matched to a single recorded step.")
+        data = await checkpoints(run_id)
+        checkpoint = checkpoint_fork.find_checkpoint(matches[0], spans, data["items"])
+        if checkpoint is None:
+            raise HTTPException(409, "No editable checkpoint was found at or immediately before the root cause step.")
+        try:
+            response = await run_in_threadpool(checkpoint_fork.model_response, analysis, matches[0], checkpoint,
+                                               cache_dir=str(analyzer.CACHE_DIR))
+            changes, reason = checkpoint_fork.validate_suggestion(response, checkpoint)
+            if changes and run["origin"] == "connected":
+                connected.client(run["integration"]).validate_changes(checkpoint["editable"], changes)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(502, "Could not generate a checkpoint edit. Check the analysis model configuration.") from exc
+        return {"checkpoint": {key: checkpoint[key] for key in ("checkpoint_id", "after_node", "next", "editable")}
+                | {"after_label": checkpoint.get("after_label")}, "changes": changes, "reason": reason}
 
     async def _control(call) -> Any:
         try:

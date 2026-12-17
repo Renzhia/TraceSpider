@@ -236,6 +236,31 @@ def test_fix_refuses_without_a_bound_directory(client, monkeypatch, tmp_path):
     assert "direction" in response.json()["detail"]
 
 
+def test_fix_reads_direction_and_proposals_for_the_requested_analysis(client):
+    run_id = _run(client)
+    store = client.app.state.store
+    first_direction = "Require explicit task constraints in every delegation."
+    second_direction = "The harness should inspect Task.get_play() before adding a traversal."
+    store.save_analysis(run_id, "ana_first", _analysis(
+        explanation=f"The handoff omitted task constraints. The child acted on the reduced task. {first_direction}",
+    ))
+    store.save_analysis(run_id, "ana_second", _analysis(explanation=second_direction))
+    store.save_fix(run_id, "fix_first", {"analysis_task_id": "ana_first", "target_file": "handoff.py"})
+    store.save_fix(run_id, "fix_second", {"analysis_task_id": "ana_second", "target_file": "task.py"})
+
+    url = f"/api/runs/{run_id}/fix"
+    first = client.get(url, params={"analysis_task_id": "ana_first"}).json()
+    assert first["analysis_task_id"] == "ana_first" and first["repair_direction"] == first_direction
+    assert [record["task_id"] for record in first["records"]] == ["fix_first"]
+    second = client.get(url, params={"analysis_task_id": "ana_second"}).json()
+    assert second["repair_direction"] == second_direction
+    assert [record["task_id"] for record in second["records"]] == ["fix_second"]
+    assert len(client.get(url).json()["records"]) == 2
+    assert client.get(url, params={"analysis_task_id": "ana_missing"}).status_code == 404
+    assert fixer.repair_direction({"agent_design_issue": "The runner must preserve constraints."})
+    assert fixer.repair_direction({"root_cause": "The runner dropped constraints."}) == ""
+
+
 def test_fix_dry_run_writes_a_proposal_with_the_operator(client):
     ok, reason = fixer.available()
     if not ok:

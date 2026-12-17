@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from . import localizer
-from .localizer import MAX_NOTE, MAX_TASK_TEXT
+from .localizer import MAX_NOTE, MAX_TASK_TEXT, _message_text
 from .tasks import Registry
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -118,10 +118,6 @@ task_description = localizer.task_description
 
 _FENCE = re.compile(r"```[a-zA-Z0-9_-]*[ \t]*\r?\n(.*?)```", re.DOTALL)
 _TAG = re.compile(r"<(?:mswea_bash_command|bash_code)>\s*(.*?)\s*</(?:mswea_bash_command|bash_code)>", re.DOTALL)
-
-
-def _message_text(step: dict[str, Any]) -> str:
-    return localizer._message_text(step)
 
 
 def _parse_commands(text: str) -> list[dict[str, str]]:
@@ -300,7 +296,7 @@ def anchor_step(marks: list[dict[str, Any]], requested: int | None = None) -> in
 
 def _full_text(step: dict[str, Any]) -> str:
     """Everything a step carries: the message body first, then its reasoning and its input.
-    ``localizer._message_text`` only returns one of them, which is too thin to judge a step."""
+    ``_message_text`` only returns one of them, which is too thin to judge a step."""
     body = _message_text(step)
     parts = [body]
     think = step.get("think")
@@ -385,16 +381,30 @@ not merely that it could; and the one property the system should have had instea
   designs on either side of "or", you have not decided. Do not name files or write a patch — that
   belongs to the repair stage."""
 
+WORKFLOW_SYSTEM = (
+    "You analyze agent workflow failures using the recorded task and node outputs. "
+    "Each numbered line is a real executed node. Execution success indicates that the node ran. "
+    "Trace the undesired final result backward through the decisions and information it depended on. "
+    "Fault localization is to the earliest wrong decision supported by the evidence. A later review "
+    "or final-output check can be a contributing failure. Prefer identifying a wrong category, route, "
+    "state value, or tool result upstream when that caused later nodes to lack the information needed "
+    "to solve the task. Cite actual steps and use only available evidence. "
+    "When an ANCHOR is given, explain that step without relocating it."
+)
+
 
 def build_prompt(steps: list[dict[str, Any]], task_description: str, summary: str,
                  htir_text: str, hints: list[dict[str, Any]],
-                 anchor: int | None = None) -> str:
+                 anchor: int | None = None, *, workflow: bool = False) -> str:
     """The analysis prompt. With an anchor it shows that step in full and asks why it failed;
     without one it asks the model to find the step itself."""
     parts = [f"## Task\n{task_description[:MAX_TASK_TEXT] or '(no task description recorded)'}"]
-    parts.append(f"## Trajectory summary\n{summary or '(empty)'}")
-    parts.append(f"## HTIR projection\n{htir_text or '(empty)'}")
-    parts.append(f"## Steps ({len(steps)} total)\n{_steps_excerpt(steps)}")
+    if workflow:
+        parts.append(f"## Steps\n{_steps_excerpt(steps)}")
+    else:
+        parts.append(f"## Trajectory summary\n{summary or '(empty)'}")
+        parts.append(f"## HTIR projection\n{htir_text or '(empty)'}")
+        parts.append(f"## Steps ({len(steps)} total)\n{_steps_excerpt(steps)}")
     instructions = []
     if anchor is not None:
         source = next((h["source"] for h in hints if int(h["step"]) == int(anchor)), "")
@@ -408,6 +418,7 @@ def build_prompt(steps: list[dict[str, Any]], task_description: str, summary: st
 Return ONLY a JSON object with exactly these fields:
 
 {
+  "responsible_step": <int: the run's step number for the decision explained, or the given anchor>,
   "headline": "<one sentence, ≤25 words: what the harness lacks or does wrong, naming the component,
                 field, message or code path that carries it. Standalone — a reader who sees only this
                 line must know what broke and where. No 'The agent failed to', no may/might/possibly,
@@ -475,27 +486,10 @@ def normalize(result: dict[str, Any], steps: list[dict[str, Any]],
 
     With an anchor the answer is pinned to it: the localisation decides *which* step, so this
     analysis never moves it — only the explanation, the classification and the evidence chain come
-    from the model. Free mode (no anchor) takes the model's own step, falling back to the first
-    marked step and then to the run's first step.
+    from the model. Free mode (no anchor) takes the model's own step, falling back to a mark,
+    the first step in the model's causal chain, or the run's first step.
     """
     valid = {int(s["step"]) for s in steps}
-    anchor_no = int(anchor) if anchor is not None and int(anchor) in valid else None
-    if anchor_no is not None:
-        step = anchor_no
-    else:
-        step = None
-        for value in (result.get("responsible_step"), result.get("harnessfix_step")):
-            # the second name is what the model answered before the anchored rollback; cached
-            # answers and older prompts may still carry it.
-            try:
-                candidate = int(value)
-            except (TypeError, ValueError):
-                continue
-            if candidate in valid:
-                step = candidate
-                break
-        if step is None:
-            step = int(hints[0]["step"]) if hints and int(hints[0]["step"]) in valid else min(valid)
     evidence = []
     for item in result.get("root_cause_chain") or result.get("evidence") or []:
         if not isinstance(item, dict):
@@ -506,6 +500,27 @@ def normalize(result: dict[str, Any], steps: list[dict[str, Any]],
             continue
         if ev_step in valid:
             evidence.append({"step": ev_step, "what": str(item.get("what") or "")[:300]})
+    anchor_no = int(anchor) if anchor is not None and int(anchor) in valid else None
+    if anchor_no is not None:
+        step = anchor_no
+    else:
+        step = None
+        for value in (result.get("responsible_step"), result.get("harnessfix_step")):
+            # Older prompts used harnessfix_step or supplied only the causal chain.
+            try:
+                candidate = int(value)
+            except (TypeError, ValueError):
+                continue
+            if candidate in valid:
+                step = candidate
+                break
+        if step is None:
+            if hints and int(hints[0]["step"]) in valid:
+                step = int(hints[0]["step"])
+            elif evidence:
+                step = evidence[0]["step"]
+            else:
+                step = min(valid)
     if not any(e["step"] == step for e in evidence):
         evidence.insert(0, {"step": step, "what": "the step under analysis"})
     return {
@@ -583,9 +598,10 @@ def _run_task(task: dict[str, Any], store: Any, run_id: str, steps: list[dict[st
         started = time.time()
         artifacts = export_artifacts(run_id, steps, task_text, run_status)
         hints = attribution_hint(store.step_marks(run_id))
-        prompt = build_prompt(steps, task_text,
-                              _trajectory_summary(Path(artifacts["traj_path"])),
-                              _htir_projection(Path(artifacts["htir_path"])), hints, anchor)
+        workflow = (store.get_run(run_id) or {}).get("origin") == "connected"
+        summary = "" if workflow else _trajectory_summary(Path(artifacts["traj_path"]))
+        projection = "" if workflow else _htir_projection(Path(artifacts["htir_path"]))
+        prompt = build_prompt(steps, task_text, summary, projection, hints, anchor, workflow=workflow)
         if dry_run:
             result = normalize({"responsible_step": anchor, "headline": "dry run",
                                 "explanation": "dry run",
@@ -595,7 +611,7 @@ def _run_task(task: dict[str, Any], store: Any, run_id: str, steps: list[dict[st
         else:
             llm = LLM(config=str(localizer.config_path()), cache_dir=str(CACHE_DIR))
             raw = llm.generate_obj(prompt, max_tokens=int(localizer._config_value("max_tokens") or 2048),
-                                   system=SYSTEM)
+                                   system=WORKFLOW_SYSTEM if workflow else SYSTEM)
             # Guard on the paragraph, not on the headline: a model that returned only a headline
             # would still pass, and the page would have nothing under it.
             if not isinstance(raw, dict) or not _explanation(raw):

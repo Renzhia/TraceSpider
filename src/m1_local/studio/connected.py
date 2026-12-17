@@ -24,6 +24,7 @@ from typing import Any
 from .connectors import (CONNECTOR_KINDS, ConnectorConflict, ConnectorError, ConnectorNotFound, M1LegacyConnector,
                          StudioExecutorConnector)
 from .connectors.base import ExecutorConnector
+from .runtime_support import ProviderConfig
 from .store import StudioStore, now
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -275,13 +276,19 @@ class ConnectedService:
         if current and current["handle"].returncode is None:
             raise ValueError("executor process is already running")
         cfg = record["config"]
-        if cfg["model"] == "openai" and not os.environ.get("OPENAI_API_KEY"):
-            raise ValueError("OPENAI_API_KEY is not set in the Studio's environment; use model rule_based or set the key before starting the Studio")
+        provider_settings = self.store.get_settings().get("provider")
+        provider = ProviderConfig.from_env(provider_settings) if cfg["model"] == "openai" else None
+        if provider is not None and not provider.api_key:
+            raise ValueError("Set OPENAI_API_KEY before starting an OpenAI executor.")
         studio = f"http://127.0.0.1:{self.studio_port}"
         cmd = [sys.executable, "-m", "m1_local.studio.connectors.m1_legacy_host", "--port", str(cfg["port"]),
                "--data-dir", cfg["data_dir"], "--model", cfg["model"], "--otlp-endpoint", f"{studio}/v1/traces",
                "--studio-url", studio]
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+        if provider is not None:
+            env.update(OPENAI_API_KEY=provider.api_key, OPENAI_BASE_URL=provider.base_url)
+            if provider_settings is not None:
+                env.update(ORCHESTRATOR_MODEL=provider.default_model, WEBSURFER_MODEL=provider.default_model)
         env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(ROOT / "src"), env.get("PYTHONPATH")]))
         Path(cfg["data_dir"]).mkdir(parents=True, exist_ok=True)
         handle = await asyncio.create_subprocess_exec(*cmd, cwd=str(ROOT), env=env, stdout=asyncio.subprocess.DEVNULL,

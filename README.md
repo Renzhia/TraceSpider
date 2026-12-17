@@ -56,21 +56,23 @@ On Windows use `py -3.11 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` for t
 | 110 · ActionAgent | The edit resolves delegation in `TaskExecutor.run()`, before `_get_loop_items()`. This also affects callers that only enter `run()`. |
 | 49 · DiagnostAgent | The handoff already specifies that order. The executor followed the plan. |
 
-**Inspect the handoff without an API key.** Open **Flow graph → LongTraj**. In **Focus**, enter `49` in **Step or action** and press Enter. Check both **S49 → S50** arrows. **Data flow** shows the plan passed to ActionAgent. **Control flow** shows what started its work. The [saved graph](demo-data/ansible-016-flow.json) contains 288 inferred links. Select a relationship to compare its rationale with both messages. Press Esc to return to the list.
+**Inspect the handoff without an API key.** Open **View Trace Flow → LongTraj**. In **Focus**, enter `49` in **Step or action** and press Enter. Check both **S49 → S50** arrows. **Data flow** shows the plan passed to ActionAgent. **Control flow** shows what started its work. The [saved graph](demo-data/ansible-016-flow.json) contains 288 inferred links. Select a relationship to compare its rationale with both messages. Press Esc to return to the list.
 
-**Try a live diagnosis.** [Connect a model](#model-configuration), return to **Steps** and select **Locate root cause step**. Only the step list scrolls to the prediction. Choose **Analyze step N** and follow the numbered evidence links. Does the explanation account for the difference between resolving delegation in `run()` and resolving it inside `_execute()`? The prediction may vary.
+**Try a live diagnosis.** [Connect a model](#model-configuration), return to **Steps** and select **Locate root cause step**. Only the step list scrolls to the prediction. **View Trace Flow** beside the result opens that step. Localization can make additional model requests to prepare a missing graph. Choose **Analyze step N** and follow the numbered evidence links. Does the explanation account for the difference between resolving delegation in `run()` and resolving it inside `_execute()`? The prediction may vary.
 
-Review **Fix proposal** for guidance. For your own agent, bind its source directory to request a file-level suggestion. TraceSpider leaves the source files unchanged.
+Review **Fix proposal** for guidance. On a forkable run, **Suggest checkpoint fork** proposes one state change. Review it before starting a separate run. For your own agent, bind its source directory to request a file-level suggestion. TraceSpider leaves the source files unchanged.
 
 ## Model Configuration
 
-Open **Settings → Analysis model**. LongTraj and HarnessFix share this configuration across failure attribution, diagnosis, flow inference and repair suggestions.
+Open **Settings → Analysis model**. By default, LongTraj and HarnessFix share this configuration across failure attribution, diagnosis, flow inference and repair suggestions.
 
 1. Enter the OpenAI-compatible **API base URL**, **Model** and **API key**. You can paste a URL ending in `/chat/completions`.
 2. Select **Save model**. The next analysis uses these settings without a restart. Leave the key blank to keep it when changing models. A new base URL requires a key.
 3. Optionally select **Test connection**. It sends one short chat request without trace data. Provider charges may apply.
 
-TraceSpider stores the key in plain text in the local, Git-ignored `config.json`. Settings displays only whether a key is saved. If you set `LONGTRAJ_CONFIG` before starting the server, Settings reads and updates that file instead. Keep it private. For initial setup in a terminal, `uv run tracespider configure` creates a configuration without overwriting an existing file. **Workflow model** is separate and applies only to workflow execution.
+TraceSpider stores the key in plain text in the local, Git-ignored `config.json`. Settings displays only whether a key is saved. If you set `LONGTRAJ_CONFIG` before starting the server, Settings reads and updates that file instead. Keep it private. For initial setup in a terminal, `uv run tracespider configure` creates a configuration without overwriting an existing file.
+
+**Settings → Localization model** lets you override the model used to locate failures and build LongTraj graphs. Leave the field blank to use the analysis model, or select **Use the connected executor model** to share the workflow provider and its `OPENAI_API_KEY`. The sidebar shows the current choice. Diagnosis and repairs still use **Analysis model**.
 
 **Privacy.** The server listens on loopback. Traces and analysis records are stored locally. Model requests can include messages, tool outputs and relevant source excerpts. Review sensitive data before sending it to a provider. Keep credentials, databases and private traces out of Git and issue reports.
 

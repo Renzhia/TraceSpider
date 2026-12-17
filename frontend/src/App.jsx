@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { meta } from "./api.js";
 import WorkflowsPage from "./pages/WorkflowsPage.jsx";
 import EditorPage from "./pages/EditorPage.jsx";
@@ -37,11 +37,55 @@ function showHidden() {
   try { return window.localStorage.getItem("studio.showHidden") === "1"; } catch { return false; }
 }
 
+function SidebarInfo({ info }) {
+  const status = info ? "online" : info === null ? "offline" : "checking";
+  const localization = info?.localization;
+  const shared = localization?.use_shared_provider;
+  const model = shared ? info.provider.default_model : localization?.model || localization?.configured_model;
+  const mode = shared ? "Shared" : "Separate";
+  return (
+    <div className="sidebar-info">
+      <div className={"sidebar-status is-" + status} role="status">
+        <span className="sidebar-status-dot" aria-hidden="true" />
+        {status === "online" ? "Studio online" : status === "offline" ? "Server unavailable" : "Checking connection…"}
+      </div>
+      <a className="sidebar-model" href="#/settings" title={model ? `${model} · ${mode}` : undefined}>
+        <span>Localization</span>
+        <span className="sidebar-model-selection">
+          <strong>{model || (info ? "Unconfigured" : "—")}</strong>
+          {model && <span>{mode}</span>}
+        </span>
+      </a>
+    </div>
+  );
+}
+
 export default function App() {
   const parts = useHashRoute();
-  const [metaError, setMetaError] = useState(false);
+  const [sidebarInfo, setSidebarInfo] = useState(undefined);
+  const metaRevision = useRef(0);
   const [runSection, setRunSection] = useState(null);
-  useEffect(() => { meta().catch(() => setMetaError(true)); }, []);
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      const revision = ++metaRevision.current;
+      const info = await meta(true).catch(() => null);
+      if (active && revision === metaRevision.current) setSidebarInfo(info);
+    };
+    const refreshVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    refresh();
+    const timer = window.setInterval(refreshVisible, 30000);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, []);
+  const updateSidebarInfo = (info) => {
+    metaRevision.current += 1;
+    setSidebarInfo(info);
+  };
   // A run page tells the shell which list it belongs to (Runs, Connected agents or External traces).
   useEffect(() => {
     const onNav = (e) => setRunSection(e.detail);
@@ -59,9 +103,9 @@ export default function App() {
   else if (section === "harness") {
     page = (
       <div className="page">
-        <h1>Harness representation</h1>
+        <h1>Trace Flow</h1>
         <p className="muted">
-          Open a run and select “Flow graph” to see how its steps relate.
+          Open a run and select “View Trace Flow” to see how control and data move between steps.
         </p>
         <a href="#/traces">Browse external traces</a> · <a href="#/connected">Connected agents</a>
       </div>
@@ -70,7 +114,7 @@ export default function App() {
   else if (section === "traces") page = <RunsPage origin="external" />;
   else if (section === "connected") page = <ConnectedPage />;
   else if (section === "integrations") page = <IntegrationsPage />;
-  else if (section === "settings") page = <SettingsPage />;
+  else if (section === "settings") page = <SettingsPage onProviderSaved={updateSidebarInfo} />;
   else page = <ConnectedPage />;
 
   const activeKey = section === "runs" && parts[1] ? (runSection || "runs") : section;
@@ -89,7 +133,7 @@ export default function App() {
             </a>
           ))}
         </nav>
-        {metaError && <div className="sidebar-alert" role="alert">Couldn’t reach the server.</div>}
+        <SidebarInfo info={sidebarInfo} />
       </aside>
       <main className="main">{page}</main>
     </div>

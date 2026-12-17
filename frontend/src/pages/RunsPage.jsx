@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { api, displayTraceName, duration, fmtTime, meta, runTask, runTaskPreview } from "../api.js";
+import { api, displayTraceName, fmtTime, meta, runTask, runTaskPreview, runTiming } from "../api.js";
 import { Badge, Empty, ErrorBox, Field, Icon, Modal, ProviderBadge, Status } from "../components/ui.jsx";
 
 const MAX_FILE = 150 * 1024 * 1024;
@@ -202,11 +202,12 @@ export default function RunsPage({ origin }) {
             : <Empty title="No runs yet">{external ? "Import a file or set up live traces to get started." : "Open a workflow and press Run."}</Empty>
         ) : (
           <table className="table">
-            <thead><tr><th>Status</th><th>{external ? "Trace" : "Workflow"}</th>{!external && <th>Kind</th>}<th>Started</th><th>Duration</th><th>Spans</th><th>Error</th>{external && <th>Actions</th>}</tr></thead>
+            <thead><tr><th>Status</th><th>{external ? "Trace" : "Workflow"}</th>{!external && <th>Kind</th>}<th>{external ? "Time" : "Started"}</th><th>Duration</th><th>Spans</th><th>Error</th>{external && <th>Actions</th>}</tr></thead>
             <tbody>
               {shown.map((r) => {
                 const task = external && runTaskPreview(r.input);
                 const name = displayTraceName(r.workflow_name || r.integration, external ? "Imported trace" : "Workflow run");
+                const timing = runTiming(r);
                 return (
                   <tr key={r.id} className="clickable" onClick={() => (window.location.hash = `#/runs/${r.id}`)}>
                     <td><Status value={r.status} /></td>
@@ -220,8 +221,11 @@ export default function RunsPage({ origin }) {
                       <ProviderBadge mode={r.provider_mode} />
                       {r.parent_run_id && <a href={`#/runs/${r.parent_run_id}`} onClick={(event) => event.stopPropagation()}>Parent run</a>}
                     </div></td>}
-                    <td>{fmtTime(r.started_at || r.created_at)}</td>
-                    <td>{duration(r.started_at, r.ended_at)}</td>
+                    <td>
+                      {external && <div className="muted">{timing.label}</div>}
+                      <time dateTime={timing.date}>{fmtTime(timing.date)}</time>
+                    </td>
+                    <td>{timing.elapsed ?? "—"}</td>
                     <td>{r.span_count}</td>
                     <td className="muted" style={{ maxWidth: 280 }}>{r.error ? `${r.error.node_id ? r.error.node_id + ": " : ""}${r.error.message || r.error.type}`.slice(0, 120) : ""}</td>
                     {external && <td>
@@ -245,7 +249,7 @@ export default function RunsPage({ origin }) {
             <button autoFocus disabled={deleting} onClick={() => setTraceToDelete(null)}>Cancel</button>
             <button className="danger" disabled={deleting} onClick={deleteTrace}>{deleting ? "Deleting…" : "Delete trace"}</button>
           </>}>
-          <p>Delete <strong>{traceToDelete.name}</strong> and its saved marks and analysis from this workspace?</p>
+          <p>Delete <strong>{traceToDelete.name}</strong> and its saved step marks, trace flow, analysis, and repair proposals?</p>
           {traceToDelete.task && <p className="muted">{traceToDelete.task}</p>}
           <ErrorBox error={deleteError} />
         </Modal>

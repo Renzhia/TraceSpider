@@ -15,6 +15,9 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from ..config import get_settings
+
+
 @dataclass
 class ProviderConfig:
     api_key: str | None
@@ -24,9 +27,10 @@ class ProviderConfig:
     @classmethod
     def from_env(cls, overrides: dict[str, Any] | None = None) -> "ProviderConfig":
         overrides = overrides or {}
+        settings = get_settings()
         return cls(
-            api_key=os.environ.get("OPENAI_API_KEY") or None,
-            base_url=overrides.get("base_url") or os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1",
+            api_key=os.environ.get("OPENAI_API_KEY") or settings.openai_api_key.get_secret_value() or None,
+            base_url=overrides.get("base_url") or os.environ.get("OPENAI_BASE_URL") or settings.openai_base_url,
             default_model=overrides.get("default_model") or os.environ.get("STUDIO_DEFAULT_MODEL") or "gpt-4.1-mini",
         )
 

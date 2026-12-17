@@ -12,7 +12,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import Status, StatusCode
 
-from m1_local.studio import analyzer
+from m1_local.studio import analyzer, checkpoint_fork
 from m1_local.studio.app import create_app
 
 BASE = "http://127.0.0.1:8100"
@@ -94,6 +94,36 @@ def test_run_inspect_fork_compare_via_api(client):
     assert client.post(f"/api/runs/{run['id']}/pause").status_code == 409
 
 
+def test_suggested_checkpoint_fork_requires_a_separate_fork_request(client, monkeypatch):
+    response = client.post("/api/workflows/wf_research_review/runs", json={
+        "inputs": {"topic": "loops", "audience": "devs"}, "provider_override": "deterministic",
+    })
+    run = wait(client, response.json()["id"])
+    path = f"/api/runs/{run['id']}"
+    steps = client.get(path + "/steps").json()
+    spans = client.get(path + "/spans").json()
+    checkpoints = client.get(path + "/checkpoints").json()["items"]
+    step, target = next((step, checkpoint) for step in steps
+                        if (checkpoint := checkpoint_fork.find_checkpoint(step, spans, checkpoints))
+                        and checkpoint["after_node"] == "reviewer")
+    client.app.state.store.save_analysis(run["id"], "analysis-test", {"responsible_step": step["step"], "headline": "Review misroutes the task."})
+    suggest = path + "/checkpoints/suggest-fork?analysis_task_id=analysis-test"
+    original = target["editable"][0]["value"]
+    new_value = "REVISE" if original == "APPROVED" else "APPROVED"
+    monkeypatch.setattr(checkpoint_fork, "model_response", lambda *args, **kwargs: {"field": "nodes.planner.output", "value": new_value})
+    assert client.post(suggest).status_code == 422
+    monkeypatch.setattr(checkpoint_fork, "model_response", lambda *args, **kwargs: {"field": "nodes.reviewer.output", "value": new_value})
+    suggestion = client.post(suggest)
+    assert suggestion.is_success, suggestion.text
+    assert client.get(path).json()["children"] == []
+    body = suggestion.json()
+    assert body["checkpoint"]["checkpoint_id"] == target["checkpoint_id"]
+    assert body["changes"] == {"nodes.reviewer.output": new_value}
+    created = client.post(path + "/fork", json={"checkpoint_id": target["checkpoint_id"], "changes": body["changes"]})
+    assert created.status_code == 202, created.text
+    assert wait(client, created.json()["id"])["parent"]["id"] == run["id"]
+
+
 def test_run_errors_surface_through_api(client):
     r = client.post("/api/workflows/wf_calculator_router/runs", json={"inputs": {"expression": "1/0"}})
     run = wait(client, r.json()["id"])
@@ -170,6 +200,27 @@ def _otlp_json(trace_id: str, span_id: str, name: str, service: str = "file-agen
                                                           "endTimeUnixNano": "1700000001000000000"}]}]}]}
 
 
+def test_external_run_timing_distinguishes_dataset_placeholders_from_otlp(client):
+    dataset = {"question_ID": "timing-demo", "history": [{"step": 0, "role": "user", "content": "Find the result."}]}
+    recorded = _otlp_json("7" * 32, "a" * 16, "Recorded run")
+    span = recorded["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    span["startTimeUnixNano"] = "1767225600000000000"
+    span["endTimeUnixNano"] = "1767225601000000000"
+    runs = {}
+    for source in (dataset, recorded):
+        response = client.post("/api/traces/import", json={"filename": "timing.json", "content": json.dumps(source)})
+        assert response.is_success, response.text
+        run_id = response.json()["runs"][0]
+        runs[run_id] = client.get(f"/api/runs/{run_id}").json()
+        assert runs[run_id]["synthetic_timing"] is (source is dataset)
+        assert runs[run_id]["started_at"].startswith("2026-01-01")
+
+    external = client.get("/api/runs?origin=external").json()
+    for row in external:
+        assert row["synthetic_timing"] == runs[row["id"]]["synthetic_timing"]
+        assert row["created_at"] == runs[row["id"]]["created_at"]
+
+
 def test_trace_file_import_json_jsonl_and_errors(client):
     t1, t2 = "1" * 32, "2" * 32
     # one OTLP JSON request object
@@ -193,11 +244,18 @@ def test_trace_file_import_json_jsonl_and_errors(client):
 
 
 def test_delete_external_trace_then_import_the_same_file(client, tmp_path, monkeypatch):
-    trace_id = "5" * 32
-    run_id = f"ext_{trace_id}"
+    task_id = "delete-demo"
+    upload = {"filename": "demo.json", "content": json.dumps({
+        "question_ID": task_id,
+        "history": [
+            {"step": 0, "role": "user", "content": "Find the result."},
+            {"step": 1, "role": "assistant", "content": "Found it."},
+        ],
+    })}
+    imported = client.post("/api/traces/import", json=upload).json()
+    run_id = imported["runs"][0]
     path = f"/api/traces/{run_id}"
-    upload = {"filename": "demo.json", "content": json.dumps(_otlp_json(trace_id, "a" * 16, "demo root"))}
-    assert client.post("/api/traces/import", json=upload).json()["accepted"] == 1
+    graph_path = f"/api/runs/{run_id}/trace-flow"
     other_id = client.post("/api/traces/import", json={
         "content": json.dumps(_otlp_json("6" * 32, "b" * 16, "other root")),
     }).json()["runs"][0]
@@ -212,27 +270,30 @@ def test_delete_external_trace_then_import_the_same_file(client, tmp_path, monke
     store.save_analysis(run_id, "analysis", {"explanation": "demo analysis"})
     store.save_fix(run_id, "proposal", {"summary": "demo proposal"})
     store.set_harness(run_id, "bound", str(tmp_path))
-    reports = [tmp_path / folder / f"{sha256(run_id.encode()).hexdigest()}.json"
-               for folder in ("htir-experiments", "htir-longtraj")]
-    for report in reports:
-        report.parent.mkdir()
-        report.write_text("{}", encoding="utf-8")
+    imported_graph = client.post(f"/api/runs/{run_id}/htir/inference/import", json={"content": json.dumps({
+        "task_id": task_id, "n_steps": 2,
+        "flow": {"edges": [{"src": 0, "dst": 1, "kind": "control", "rationale": "The task prompted the response."}]},
+    })})
+    assert imported_graph.is_success, imported_graph.text
+    report = tmp_path / "htir-longtraj" / f"{sha256(run_id.encode()).hexdigest()}.json"
+    saved_graph = client.get(graph_path).json()["links"]
+    assert len(saved_graph) == 1
 
     task = analyzer.task_registry.start(run_id)
     try:
         assert client.delete(path).status_code == 409
-        assert store.get_run(run_id) and all(report.is_file() for report in reports)
+        assert store.get_run(run_id) and report.is_file()
         analyzer.task_registry.update(task, status="done")
         with monkeypatch.context() as patch:
             patch.setattr(store, "delete_external_run", lambda _run_id: False)
             assert client.delete(path).status_code == 404
-            assert all(report.is_file() for report in reports)
+            assert client.get(graph_path).json()["links"] == saved_graph
 
         assert client.delete(path).status_code == 204
         assert client.get(f"/api/runs/{run_id}").status_code == 404
         assert client.get(f"/api/runs/{other_id}").status_code == 200
         assert client.delete(path).status_code == 404
-        assert not any(report.exists() for report in reports)
+        assert not report.exists()
         assert not analyzer.recent(run_id)
         assert not store.spans(run_id)
         assert not store.step_marks(run_id)
@@ -240,7 +301,9 @@ def test_delete_external_trace_then_import_the_same_file(client, tmp_path, monke
         assert not store.fixes(run_id)
         assert store.harness(run_id) is None
         reimported = client.post("/api/traces/import", json=upload).json()
-        assert reimported["runs"] == [run_id] and reimported["accepted"] == 1 and reimported["duplicates"] == 0
+        assert reimported["runs"] == [run_id] and reimported["accepted"] == imported["accepted"]
+        assert reimported["duplicates"] == 0
+        assert client.get(graph_path).json()["has_flow"] is False
     finally:
         analyzer.task_registry.forget_run(run_id)
 

@@ -14,14 +14,20 @@ call happens on a worker thread; the request only starts the task.
 """
 from __future__ import annotations
 
+import json
+import logging
 import os
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .tasks import Registry
 
+if TYPE_CHECKING:
+    from .trace_longtraj import LongTrajInference as TraceInference
+
+logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[3]
 MAX_TASK_TEXT = 20000          # per-message cap: one pathological message must not blow up the prompt
 MAX_NOTE = 1500                # step_marks.note is capped at 2000 by the API
@@ -45,7 +51,6 @@ def config_path() -> Path:
 def _config_value(key: str) -> str:
     """Read one scalar from the shared analysis configuration."""
     try:
-        import json
         with open(config_path(), encoding="utf-8") as handle:
             raw = json.load(handle)
         if isinstance(raw.get("llm"), dict):
@@ -79,27 +84,29 @@ def _trace_dir() -> Path:
     return Path(os.environ.get("LONGTRAJ_TRACES") or (ROOT / "data" / "longtraj-traces"))
 
 
-def available() -> tuple[bool, str]:
+def configured_model() -> str:
+    return _config_value("model_name") or _config_value("model")
+
+
+def available(model_options: dict[str, str] | None = None) -> tuple[bool, str]:
     """Is the localisation tool importable, and if not, why not."""
     try:
         from ..longtraj.integration import AttributionEngine  # noqa: F401
     except Exception as exc:  # ImportError, or a broken install
         return False, f"longtraj is not importable: {type(exc).__name__}: {exc}"
+    if model_options and "base_url" in model_options:
+        return (True, "") if model_options.get("api_key") else (False, "Set OPENAI_API_KEY on the shared provider.")
     path = config_path()
     if not path.is_file():
         return False, "Connect an analysis model in Settings."
     return True, ""
 
 
-def describe() -> dict[str, Any]:
-    """What the UI needs: whether it can run and the run settings in force.
-
-    No selectable lists: model and profile come from the config file, so every trajectory is
-    analysed under the same settings and two results stay comparable.
-    """
-    ok, reason = available()
+def describe(model_options: dict[str, str] | None = None) -> dict[str, Any]:
+    """Report availability and the effective Settings choice."""
+    ok, reason = available(model_options)
     return {"available": ok, "reason": reason,
-            "profile": default_profile(), "model": _config_value("model_name") or _config_value("model"),
+            "profile": default_profile(), "model": (model_options or {}).get("model") or configured_model(),
             "max_tokens": _config_value("max_tokens"),
             "default_source": default_source(),
             "requires_handoff": HANDOFF_NAME, "route_longrca": ROUTE_LONGRCA, "route_main": ROUTE_MAIN,
@@ -109,7 +116,7 @@ def describe() -> dict[str, Any]:
 # --------------------------------------------------------------------------- request building
 
 def _message_text(step: dict[str, Any]) -> str:
-    """The message body of a step. Imported dataset steps keep the text in `output` (and nothing in `input`)."""
+    """Use recorded message text or serialize a workflow node's structured output."""
     for key in ("output", "input"):
         value = step.get(key)
         if isinstance(value, str) and value.strip():
@@ -120,25 +127,63 @@ def _message_text(step: dict[str, Any]) -> str:
             for inner in ("content", "value", "text", "message"):
                 if isinstance(value.get(inner), str) and value[inner].strip():
                     return value[inner]
+    output = step.get("output")
+    if isinstance(output, (dict, list)) and output:
+        return json.dumps(output, ensure_ascii=False)
     return ""
 
 
-def build_request(steps: list[dict[str, Any]], task_description: str, task_id: str) -> dict[str, Any]:
+def _workflow_evidence(step: dict[str, Any], fields: list[str],
+                       checkpoint_states: dict[str, dict[str, Any]]) -> str:
+    evidence = {}
+    for field in ("output", "input", "error"):
+        value = step.get(field)
+        if field == "input" and isinstance(value, dict):
+            checkpoint_id = value.get("checkpoint_in")
+            state = checkpoint_states.get(checkpoint_id, {}) if isinstance(checkpoint_id, str) else {}
+            value = {key: state[key] for key in fields if key in state} | {
+                key: entry for key, entry in value.items() if key != "checkpoint_in"
+            }
+        if value not in (None, "", {}, []):
+            evidence[field] = value
+    return json.dumps(evidence, ensure_ascii=False) if evidence else ""
+
+
+def build_request(steps: list[dict[str, Any]], task_description: str, task_id: str,
+                  *, workflow: bool = False,
+                  workflow_fields: list[dict[str, Any]] | None = None,
+                  checkpoint_states: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """A task description plus an ordered message list; step ids are the Studio's own step numbers.
 
     ``name`` must stay the agent label verbatim: the LongRCA route finds episode boundaries by exact
     name match, so a display name would hide every handoff and demote the run to the generic pipeline.
     """
+    fields = [field["path"] for field in workflow_fields or [] if field.get("path")]
     history = []
     for step in steps:
-        text = _message_text(step)[:MAX_TASK_TEXT]
+        kind = step.get("kind")
+        if workflow:
+            text = _workflow_evidence(step, fields, checkpoint_states or {})
+            default_role = "tool" if kind in {"tool", "retriever", "embedding", "reranker"} else "assistant"
+        else:
+            text = _message_text(step)
+            default_role = "assistant" if kind in {"llm", "agent"} else "user"
         history.append({
             "step": str(step["step"]),
-            "role": step.get("role") or ("assistant" if step.get("kind") in {"llm", "agent"} else "user"),
+            # Keep exported exit records at their original positions as non-attributable context.
+            "role": "system" if step.get("role") == "exit" else step.get("role") or default_role,
             "name": step.get("agent") or "",
-            "content": text,
+            "content": text[:MAX_TASK_TEXT],
         })
-    return {"task_id": task_id, "task_description": task_description[:MAX_TASK_TEXT], "steps": history}
+    request = {"task_id": task_id, "task_description": task_description[:MAX_TASK_TEXT], "steps": history}
+    if workflow:
+        request["meta"] = {"trajectory_kind": "workflow"}
+        if workflow_fields:
+            request["meta"]["workflow_fields"] = [
+                {"path": field["path"], "description": field.get("description") or ""}
+                for field in workflow_fields if field.get("path")
+            ]
+    return request
 
 
 def handoff_steps(steps: list[dict[str, Any]]) -> list[int]:
@@ -170,6 +215,11 @@ def task_description(store: Any, run_id: str) -> str:
             value = span.get("output") or span.get("input")
             if isinstance(value, str):
                 return value
+    run_input = (store.get_run(run_id) or {}).get("input")
+    if isinstance(run_input, str):
+        return run_input
+    if isinstance(run_input, (dict, list)) and run_input:
+        return json.dumps(run_input, ensure_ascii=False)
     return ""
 
 
@@ -204,11 +254,19 @@ def _locate(engine: Any, request: dict[str, Any]) -> tuple[dict[str, Any], str, 
 
 
 def _run_task(task: dict[str, Any], store: Any, run_id: str, steps: list[dict[str, Any]],
-              request: dict[str, Any], dry_run: bool) -> None:
+              request: dict[str, Any], dry_run: bool, trace_inference: TraceInference | None,
+              model_options: dict[str, str]) -> None:
     try:
         from ..longtraj.integration import AttributionEngine
-        engine = AttributionEngine(profile=task["profile"], config_path=str(config_path()),
-                                   cache_dir=str(_cache_dir()), trace_dir=str(_trace_dir()), dry_run=dry_run)
+        path = config_path()
+        engine_options: dict[str, Any] = {"model": model_options["model"]} if "model" in model_options else {}
+        if "base_url" in model_options:
+            from ..longtraj.llm import LLM
+
+            engine_options = {"llm": LLM(config=str(path) if path.is_file() else None,
+                                         cache_dir=str(_cache_dir()), dry_run=dry_run, **model_options)}
+        engine = AttributionEngine(profile=task["profile"], config_path=str(path), cache_dir=str(_cache_dir()),
+                                   trace_dir=str(_trace_dir()), dry_run=dry_run, **engine_options)
         started = time.time()
         result, route, step_id = _locate(engine, request)
         index = result.get("critical_step")
@@ -227,7 +285,18 @@ def _run_task(task: dict[str, Any], store: Any, run_id: str, steps: list[dict[st
                 store.delete_step_mark(run_id, int(mark["step"]), mark["source"])
         store.set_step_mark(run_id, step_no, task["source"], note)
         diag = result.get("diagnostics") or {}
-        _TASKS.update(task, status="done", step=step_no, index=index,
+        flow_error = None
+        if trace_inference is not None and not dry_run:
+            try:
+                if route == ROUTE_MAIN:
+                    trace_inference.save_localization(task, steps, diag.get("flow"), result.get("model") or task["model"])
+                else:
+                    trace_inference.ensure(run_id, steps, model_options=model_options)
+            except Exception as exc:
+                logger.warning("Could not prepare Trace Flow for localization %s (%s)", task["id"], type(exc).__name__)
+                flow_error = "Trace Flow is unavailable."
+        _TASKS.update(task, status="done", step=step_no, index=index, span_id=steps[index].get("span_id"),
+                      flow_error=flow_error,
                       step_id=str(step_id) if step_id is not None else None,
                       route=route, error_type=result.get("error_type"),
                       episode=diag.get("episode"), handoffs=diag.get("handoff_steps") or [],
@@ -244,19 +313,27 @@ def _run_task(task: dict[str, Any], store: Any, run_id: str, steps: list[dict[st
 
 
 def start(store: Any, run_id: str, steps: list[dict[str, Any]], task_text: str, *,
-          source: str | None = None, dry_run: bool = False) -> dict[str, Any]:
-    """The profile and the model are read from the config file, not passed in: one setting per deployment."""
-    ok, reason = available()
+          source: str | None = None, dry_run: bool = False,
+          trace_inference: TraceInference | None = None,
+          model_options: dict[str, str] | None = None,
+          checkpoint_states: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    model_options = model_options or {}
+    ok, reason = available(model_options)
     if not ok:
         raise RuntimeError(reason)
+    route = route_for(steps)
+    run = store.get_run(run_id) or {}
+    workflow = route == ROUTE_MAIN and run.get("origin") == "connected"
     task = _TASKS.start(
         run_id, profile=default_profile(), source=(source or default_source()).strip() or "located",
-        model=_config_value("model_name") or _config_value("model"), steps=len(steps),
-        route=route_for(steps), handoffs=handoff_steps(steps), dry_run=dry_run,
+        model=model_options.get("model") or configured_model(), steps=len(steps),
+        route=route, handoffs=handoff_steps(steps), dry_run=dry_run,
         step=None, index=None, error_type=None, episode=None,
         usage={}, reason="", mark=None,
     )
-    request = build_request(steps, task_text, run_id)
-    threading.Thread(target=_run_task, args=(task, store, run_id, steps, request, dry_run),
+    request = build_request(steps, task_text, run_id, workflow=workflow,
+                            workflow_fields=(run.get("capabilities") or {}).get("fork_fields"),
+                            checkpoint_states=checkpoint_states)
+    threading.Thread(target=_run_task, args=(task, store, run_id, steps, request, dry_run, trace_inference, model_options),
                      name=f"localize-{task['id']}", daemon=True).start()
     return view(task["id"])
