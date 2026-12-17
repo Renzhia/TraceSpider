@@ -8,7 +8,7 @@ studio_executor SDK. Run it with the researcher's own virtual environment:
         C:\\projects\\TraceSpider\\examples\\third_party\\local_deep_researcher_studio.py ^
         --repo C:\\projects\\local-deep-researcher --port 8030
 
-Then: TraceSpider -> Connected agents -> Connect executor -> "Any LangGraph agent", URL http://127.0.0.1:8030 and
+Then: TraceSpider -> Agent Studio -> Connect executor -> "Any LangGraph agent", URL http://127.0.0.1:8030 and
 the printed token. Requires Ollama running with the model named in the researcher's .env (LOCAL_LLM).
 """
 from __future__ import annotations

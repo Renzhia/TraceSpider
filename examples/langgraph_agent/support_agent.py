@@ -9,7 +9,7 @@ Graph:  classify -> lookup (tool: knowledge base) -> draft -> review --APPROVED-
     python examples/langgraph_agent/support_agent.py --port 8020                   # deterministic, offline
     python examples/langgraph_agent/support_agent.py --port 8020 --mode openai     # real model (OPENAI_API_KEY)
 
-Then in TraceSpider: Connected agents -> Connect executor -> "Any LangGraph agent wrapped with the studio-executor SDK",
+Then in TraceSpider: Agent Studio -> Connect executor -> "Any LangGraph agent wrapped with the studio-executor SDK",
 URL http://127.0.0.1:8020 and the token printed at startup (or set STUDIO_EXECUTOR_TOKEN beforehand).
 """
 from __future__ import annotations

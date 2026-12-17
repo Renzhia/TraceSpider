@@ -1,4 +1,4 @@
-"""Raw (non-OpenTelemetry) trajectories converted to OTLP and imported through the External traces import."""
+"""Raw (non-OpenTelemetry) trajectories converted to OTLP and imported through Trace Analysis."""
 import json
 from pathlib import Path
 

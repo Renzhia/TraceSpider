@@ -32,7 +32,7 @@ async def serve_support(graph):
     await serve_async(executor, port=8020)
 ```
 
-在检查点存储的生命周期内调用 `await serve_support(graph)`。同步入口可用 `serve(executor, port=8020)`。在 **Connected agents → Connect executor** 中选择通用 SDK 选项，填入服务地址和令牌。
+在检查点存储的生命周期内调用 `await serve_support(graph)`。同步入口可用 `serve(executor, port=8020)`。在 **Agent Studio → Connect executor** 中选择通用 SDK 选项，填入服务地址和令牌。
 
 ## 状态与检查点
 

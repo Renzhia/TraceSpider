@@ -20,14 +20,14 @@ function useHashRoute() {
   return hash.replace(/^#/, "").split("?")[0].split("/").filter(Boolean);
 }
 
-// The product focuses on bringing in external agents (Connected agents) and external traces. Building workflows in the
+// The product focuses on bringing in external agents (Agent Studio) and external traces. Building workflows in the
 // Studio (Workflows, Runs) and the Integrations test launcher stay available but are hidden from the sidebar; open
 // them by URL (#/workflows, #/runs, #/integrations) or show them with localStorage "studio.showHidden" = "1".
 const NAV = [
   { key: "workflows", label: "Workflows", icon: "flow", hidden: true },
   { key: "runs", label: "Runs", icon: "play", hidden: true },
-  { key: "connected", label: "Connected agents", icon: "branch" },
-  { key: "traces", label: "External traces", icon: "radar" },
+  { key: "traces", label: "Trace Analysis", icon: "radar" },
+  { key: "connected", label: "Agent Studio", icon: "branch" },
   { key: "integrations", label: "Integrations", icon: "plug", hidden: true },
   { key: "settings", label: "Settings", icon: "gear" },
 ];
@@ -86,7 +86,7 @@ export default function App() {
     metaRevision.current += 1;
     setSidebarInfo(info);
   };
-  // A run page tells the shell which list it belongs to (Runs, Connected agents or External traces).
+  // A run page tells the shell which list it belongs to (Runs, Agent Studio or Trace Analysis).
   useEffect(() => {
     const onNav = (e) => setRunSection(e.detail);
     window.addEventListener("studio:run-origin", onNav);
@@ -107,7 +107,7 @@ export default function App() {
         <p className="muted">
           Open a run and select “View Trace Flow” to see how control and data move between steps.
         </p>
-        <a href="#/traces">Browse external traces</a> · <a href="#/connected">Connected agents</a>
+        <a href="#/traces">Trace Analysis</a> · <a href="#/connected">Agent Studio</a>
       </div>
     );
   }

@@ -203,7 +203,7 @@ export default function ConnectedPage() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Connected agents</h1>
+        <h1>Agent Studio</h1>
         <button className="primary" onClick={() => setAdding(true)}><Icon name="plus" /> Connect executor</button>
       </div>
       <ErrorBox error={error} />

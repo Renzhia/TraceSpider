@@ -28,7 +28,7 @@ cd TraceSpider
 uv run --locked tracespider studio --demo
 ```
 
-Open [External traces](http://127.0.0.1:8100/#/traces). Omit `--demo` for your regular workspace. The two workspaces use separate local databases.
+Open [Trace Analysis](http://127.0.0.1:8100/#/traces). Omit `--demo` for your regular workspace. The two workspaces use separate local databases.
 
 <details>
 <summary>Install with Python 3.11 and pip</summary>
@@ -111,7 +111,7 @@ The survey [1] frames the workflow from attribution to improvement. Dependency m
 | --- | --- |
 | [User guide · 简体中文](USER_GUIDE.md) | Setup, trace import, annotations and troubleshooting |
 | [Failure attribution](docs/root-cause.md) | Localization, diagnosis, dependency graphs and repair suggestions |
-| [Connected agents](docs/connected-executors.md) | Launch, attach, replay, fork and compare |
+| [Agent Studio](docs/connected-executors.md) | Launch, attach, replay, fork and compare |
 | [Executor SDK](docs/studio-executor-sdk.md) | Expose a LangGraph agent over the local control protocol |
 
 ## Acknowledgments

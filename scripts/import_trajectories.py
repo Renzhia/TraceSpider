@@ -3,7 +3,7 @@
     python scripts/import_trajectories.py data/longrca                          # every .json/.jsonl/.parquet in it
     python scripts/import_trajectories.py data/longrca --marks results.json --source localization
 
-The files go through the same endpoint as the upload on External traces (POST /api/traces/import), so each
+The files go through the same endpoint as the upload on Trace Analysis (POST /api/traces/import), so each
 trajectory becomes one run whose steps keep the dataset's own `step` numbers. `--marks` then attaches results such
 as a localisation method's chosen step: a JSON list [{"question_ID": "...", "step": 21, "note"?: "..."}]
 (POST /api/marks/import). Re-running is safe: trajectories already imported are reported as duplicates and marks

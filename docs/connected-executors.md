@@ -2,7 +2,7 @@
 
 [使用指南](../USER_GUIDE.md) · [执行器 SDK](studio-executor-sdk.md)
 
-如果只有一次失败的日志，直接使用 **External traces**。如果要验证“修改某一步后，后面的结果会不会变”，就需要一个能够继续执行、保存检查点的智能体。打开 **Connected agents**，选择适合自己的方式。
+如果只有一次失败的日志，直接使用 **Trace Analysis**。如果要验证“修改某一步后，后面的结果会不会变”，就需要一个能够继续执行、保存检查点的智能体。打开 **Agent Studio**，选择适合自己的方式。
 
 ## 在本机运行内置智能体
 
@@ -12,7 +12,7 @@
 uv run --extra agents tracespider studio
 ```
 
-1. 打开 [Connected agents](http://127.0.0.1:8100/#/connected)，点击 **Connect executor**。
+1. 打开 [Agent Studio](http://127.0.0.1:8100/#/connected)，点击 **Connect executor**。
 2. 选择 **Built-in LangGraph Agent**，选择由 TraceSpider 启动，使用空闲端口，例如 8010。
 3. 初次体验选择 **Deterministic**，无需模型密钥。点击 **Add connector**，然后在卡片上点击 **Start executor**。
 4. 状态变为 **connected** 后填写任务，例如“编写一个检查 UUID 格式的函数”，点击 **Run on executor**。

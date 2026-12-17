@@ -6,7 +6,7 @@ that checkout (``task_agent/mini-swe-agent``) so TraceSpider can run it, pause i
 
     .venv/bin/python examples/third_party/mini_swe_agent_studio.py --port 8032 --cwd /path/to/repo
 
-Then: TraceSpider -> Connected agents -> Connect executor -> "Any LangGraph agent",
+Then: TraceSpider -> Agent Studio -> Connect executor -> "Any LangGraph agent",
 URL http://127.0.0.1:8032 and the printed token.
 
 What is imported, unchanged: ``DefaultAgent``, the ``swebench.yaml`` prompts/limits, the bash tool

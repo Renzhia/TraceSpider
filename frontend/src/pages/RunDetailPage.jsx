@@ -121,7 +121,7 @@ export default function RunDetailPage({ runId }) {
       <div className="run-head">
         <div>
           <div className="row muted" style={{ fontSize: 12.5, marginBottom: 6 }}>
-            <a href={external ? "#/traces" : connected ? "#/connected" : "#/runs"}>← {external ? "External traces" : connected ? "Connected agents" : "Runs"}</a>
+            <a href={external ? "#/traces" : connected ? "#/connected" : "#/runs"}>← {external ? "Trace Analysis" : connected ? "Agent Studio" : "Runs"}</a>
           </div>
           <h1 className="row">
             {displayTraceName(run.workflow_name || run.integration, external ? "Imported trace" : "Workflow run")} <Status value={run.status} />
@@ -153,7 +153,7 @@ export default function RunDetailPage({ runId }) {
       <ErrorBox error={actionError} />
       {run.connector_unavailable && <div className="note">The executor is not reachable right now, so this page shows the last synced state. {run.connector_unavailable}</div>}
       {run.error && run.status !== "failed" && (
-        // External traces: the run succeeded (its root span is ok) but some steps reported errors, e.g. a command an
+        // Imported traces: the run succeeded (its root span is ok) but some steps reported errors, e.g. a command an
         // agent tried that failed. That is information about a step, not a failed run.
         <div className="note">
           The run completed, but {run.error.error_span_count || errorSpans.length || 1} step(s) reported an error. First:{" "}

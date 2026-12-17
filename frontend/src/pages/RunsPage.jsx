@@ -4,7 +4,7 @@ import { Badge, Empty, ErrorBox, Field, Icon, Modal, ProviderBadge, Status } fro
 
 const MAX_FILE = 150 * 1024 * 1024;
 
-// "Import on top, list below" (like Connected agents): bring traces in from a file or live over OTLP/HTTP.
+// "Import on top, list below" (like Agent Studio): bring traces in from a file or live over OTLP/HTTP.
 // Localisation results for imported dataset trajectories: [{"question_ID": "...", "step": 21, "note"?: "..."}]
 function MarksImport({ onImported, deletedIds }) {
   const [file, setFile] = useState(null);
@@ -183,7 +183,7 @@ export default function RunsPage({ origin }) {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1>{external ? "External traces" : "Runs"}</h1>
+          <h1>{external ? "Trace Analysis" : "Runs"}</h1>
         </div>
       </div>
       {external && <TraceImport onImported={load} deletedIds={deletedIds} />}

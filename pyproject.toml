@@ -43,7 +43,7 @@ browser = [
 phoenix = ["arize-phoenix-otel==0.17.1", "arize-phoenix-client==3.3.0"]
 all = ["tracespider[browser,phoenix,datasets]"]
 test = ["pytest==9.1.1", "pytest-asyncio==1.4.0", "httpx==0.28.1"]
-datasets = ["pyarrow==26.0.1"]  # import Parquet trajectory datasets (e.g. LongRCA) on External traces
+datasets = ["pyarrow==26.0.1"]  # import Parquet trajectory datasets (e.g. LongRCA) on Trace Analysis
 
 [project.scripts]
 tracespider = "m1_local.cli:main"

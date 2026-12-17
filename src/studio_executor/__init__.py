@@ -6,7 +6,7 @@
     executor = StudioExecutor(graph, name="My agent",
                               input_fields=[{"name": "question", "label": "Question", "default": ""}],
                               fork_fields=[ForkField("draft", "string", "Answer draft")])
-    serve(executor, port=8020)                                       # then: Studio -> Connected agents -> attach
+    serve(executor, port=8020)                                       # then: TraceSpider -> Agent Studio -> attach
 
 Depends only on LangGraph (and uvicorn for ``serve``). Does not import TraceSpider.
 """

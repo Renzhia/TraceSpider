@@ -887,7 +887,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
 
     @app.post("/api/traces/import")
     async def import_traces(body: TraceFileBody) -> dict[str, Any]:
-        """Import a trace file (OTLP JSON / JSON Lines) uploaded from the External traces page."""
+        """Import a trace file (OTLP JSON / JSON Lines) uploaded from the Trace Analysis page."""
         if len(body.content) > 200 * 1024 * 1024:
             raise HTTPException(413, "file too large (limit 150 MB)")
         content: str | bytes = body.content
