@@ -89,6 +89,11 @@ def load_config(path: Optional[str] = None,
         raw = json.load(fh)
     if not isinstance(raw, dict):
         raise ValueError("config must be a JSON object: %s" % p)
+    return {"_path": os.path.abspath(p), **normalize_config(raw)}
+
+
+def normalize_config(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """Resolve nested settings and aliases consistently for the engine and Studio."""
     # tolerate a nested {"llm": {...}} wrapper
     if "llm" in raw and isinstance(raw["llm"], dict):
         merged = dict(raw)
@@ -96,7 +101,7 @@ def load_config(path: Optional[str] = None,
         raw = merged
 
     lowered = {str(k).lower(): v for k, v in raw.items()}
-    out: Dict[str, Any] = {"_path": os.path.abspath(p)}
+    out: Dict[str, Any] = {}
     for field, names in _ALIASES.items():
         for n in names:
             if lowered.get(n) not in (None, ""):

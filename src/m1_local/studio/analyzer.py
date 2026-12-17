@@ -91,7 +91,7 @@ def available() -> tuple[bool, str]:
         return False, f"longtraj.llm is not importable: {type(exc).__name__}: {exc}"
     path = localizer.config_path()
     if not path.is_file():
-        return False, "Run tracespider configure to connect a model."
+        return False, "Connect an analysis model in Settings."
     return True, ""
 
 

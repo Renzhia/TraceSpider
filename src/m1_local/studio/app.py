@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, ValidationError
 from ..build_info import capture_build_info
 from . import analyzer
 from . import fixer
-from . import localizer
+from . import localizer, model_settings
 from . import trace_links
 from .trace_inference import TraceInference
 from .trace_longtraj import LongTrajInference
@@ -260,6 +260,29 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
     async def catalog() -> dict[str, Any]:
         return {"nodes": node_catalog(), "tools": [{"name": k, "description": v["description"], "parameters": v["parameters"]} for k, v in TOOLS.items()],
                 "condition_ops": ["equals", "not_equals", "contains", "not_contains", "greater_than", "less_than", "is_true"]}
+
+    @app.get("/api/settings/analysis")
+    async def analysis_settings() -> JSONResponse:
+        with model_settings.safe_errors():
+            return JSONResponse(model_settings.describe(), headers={"Cache-Control": "no-store"})
+
+    @app.put("/api/settings/analysis")
+    async def save_analysis_settings(request: Request) -> dict[str, Any]:
+        # Framework validation errors can echo request input, including credentials.
+        try:
+            payload = await request.json()
+        except ValueError:
+            raise HTTPException(422, "Invalid model settings.") from None
+        if not isinstance(payload, dict) or not all(isinstance(v, str) for v in payload.values()):
+            raise HTTPException(422, "Invalid model settings.")
+        with model_settings.safe_errors():
+            return model_settings.save(payload)
+
+    @app.post("/api/settings/analysis/test")
+    async def test_analysis_settings() -> dict[str, bool]:
+        with model_settings.safe_errors():
+            await model_settings.test_connection()
+        return {"ok": True}
 
     @app.put("/api/settings/provider")
     async def set_provider(body: ProviderSettings) -> dict[str, Any]:

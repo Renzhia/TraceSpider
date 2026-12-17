@@ -397,7 +397,7 @@ function LocalizeBar({ runId, onChanged, onPickStep }) {
       <div className="row" style={{ padding: 10, flexWrap: "wrap", gap: 8 }}>
         <strong style={{ fontSize: 13 }}>Root cause step</strong>
         {!info.available ? (
-          <span className="muted" title={info.reason}>not available — {info.reason}</span>
+          info.config_present === false ? <a href="#/settings">Set up analysis model</a> : <span className="muted">{info.reason}</span>
         ) : (
           <>
             <button className="primary" onClick={run} disabled={running}>
@@ -547,7 +547,7 @@ function AnalyzeBar({ runId, steps, onChanged, onPickStep }) {
         <div className="row" style={{ padding: 10, flexWrap: "wrap", gap: 8 }}>
           <strong style={{ fontSize: 13 }}>Root cause analysis</strong>
           {!info.available ? (
-            <span className="muted" title={info.reason}>not available — {info.reason}</span>
+            info.config_present === false ? <a href="#/settings">Set up analysis model</a> : <span className="muted">{info.reason}</span>
           ) : (
             <>
               <button className="primary" onClick={run} disabled={running}>

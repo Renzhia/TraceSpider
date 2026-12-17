@@ -43,7 +43,7 @@ def config_path() -> Path:
 
 
 def _config_value(key: str) -> str:
-    """One scalar out of the model config file, so run settings live in config.json rather than in the UI."""
+    """Read one scalar from the shared analysis configuration."""
     try:
         import json
         with open(config_path(), encoding="utf-8") as handle:
@@ -87,7 +87,7 @@ def available() -> tuple[bool, str]:
         return False, f"longtraj is not importable: {type(exc).__name__}: {exc}"
     path = config_path()
     if not path.is_file():
-        return False, "Run tracespider configure to connect a model."
+        return False, "Connect an analysis model in Settings."
     return True, ""
 
 

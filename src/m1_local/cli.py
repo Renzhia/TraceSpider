@@ -127,18 +127,17 @@ def _demo_data_dir(target: Path | None) -> Path:
 def _configure() -> None:
     import os
     from getpass import getpass
-    from urllib.parse import urlsplit
+    from .studio.model_settings import base_url, DEFAULT_URL, DEFAULT_MODEL
     from .studio.localizer import config_path
 
     path = config_path()
     if path.exists():
         raise SystemExit(f"Existing configuration kept. Edit {path} to change models.")
-    base = input("API base URL [https://api.openai.com/v1]: ").strip() or "https://api.openai.com/v1"
-    base = base.rstrip("/").removesuffix("/chat/completions")
-    url = urlsplit(base)
-    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.query or url.fragment:
-        raise SystemExit("Enter an HTTP(S) API base URL without credentials or query parameters.")
-    model = input("Model [gpt-5.1]: ").strip() or "gpt-5.1"
+    try:
+        base = base_url(input(f"API base URL [{DEFAULT_URL}]: ").strip() or DEFAULT_URL)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    model = input(f"Model [{DEFAULT_MODEL}]: ").strip() or DEFAULT_MODEL
     key = getpass("API key (hidden): ").strip()
     if not key:
         raise SystemExit("No key entered. No file written.")

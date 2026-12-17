@@ -32,14 +32,13 @@ uv run --locked tracespider studio --demo
 
 ## 定位、分析和修复建议
 
-停止服务，在仓库目录配置模型并重新启动。以下命令打开常规工作区，查看演示时请在末尾追加 `--demo`。
+打开 **Settings → Analysis model**，定位、根因分析、流图推断和修复建议共用这一份配置。
 
-```bash
-uv run tracespider configure
-uv run tracespider studio
-```
+1. 填写 **API base URL**、**Model** 和 **API key**。支持兼容 OpenAI 的服务，也可以直接粘贴以 `/chat/completions` 结尾的完整地址。
+2. 点击 **Save model**，下次分析立即生效，无需重启。只换模型时可留空密钥框，沿用原密钥。更换服务地址时需重新输入密钥。
+3. 可选的 **Test connection** 会发送一次简短的聊天请求，不包含轨迹，服务商可能收费。仅保存配置不会调用模型。
 
-依次输入兼容 OpenAI 的模型服务地址、模型名称和密钥。密钥输入时隐藏。已有 `config.json` 会被保留，换模型时可编辑此文件，或用 `LONGTRAJ_CONFIG` 指定其他配置文件。**Settings → Workflow model** 只控制工作流模型，和轨迹归因使用不同配置。
+密钥以明文保存在 Git 忽略的本地 `config.json` 中，界面只显示是否已保存。启动前若设置了 `LONGTRAJ_CONFIG`，界面会直接读写该文件，请妥善保管。首次配置也可使用 `uv run tracespider configure`，此命令会保留已有文件。**Workflow model** 单独控制工作流执行。
 
 在 **Steps** 点击 **Locate root cause step**，再点击 **Analyze step N**。没有定位结果时可以直接点击 **Analyze root cause**。跟随分析中的步骤链接核对证据，在 **Fix proposal** 查看修复方向。详见[失败归因与根因分析](docs/root-cause.md)。
 

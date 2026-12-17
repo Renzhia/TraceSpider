@@ -64,14 +64,13 @@ Review **Fix proposal** for guidance. For your own agent, bind its source direct
 
 ## Model Configuration
 
-LongTraj and HarnessFix are bundled. From the project directory, stop the demo with Ctrl+C and run
+Open **Settings → Analysis model**. LongTraj and HarnessFix share this configuration across failure attribution, diagnosis, flow inference and repair suggestions.
 
-```bash
-uv run tracespider configure
-uv run tracespider studio --demo
-```
+1. Enter the OpenAI-compatible **API base URL**, **Model** and **API key**. You can paste a URL ending in `/chat/completions`.
+2. Select **Save model**. The next analysis uses these settings without a restart. Leave the key blank to keep it when changing models. A new base URL requires a key.
+3. Optionally select **Test connection**. It sends one short chat request without trace data. Provider charges may apply.
 
-Enter the OpenAI-compatible API base URL, model name and key. Key entry is hidden. The command preserves an existing `config.json`. Edit that file to change providers or set `LONGTRAJ_CONFIG` to another file. **Settings → Workflow model** applies to workflow execution only.
+TraceSpider stores the key in plain text in the local, Git-ignored `config.json`. Settings displays only whether a key is saved. If you set `LONGTRAJ_CONFIG` before starting the server, Settings reads and updates that file instead. Keep it private. For initial setup in a terminal, `uv run tracespider configure` creates a configuration without overwriting an existing file. **Workflow model** is separate and applies only to workflow execution.
 
 **Privacy.** The server listens on loopback. Traces and analysis records are stored locally. Model requests can include messages, tool outputs and relevant source excerpts. Review sensitive data before sending it to a provider. Keep credentials, databases and private traces out of Git and issue reports.
 

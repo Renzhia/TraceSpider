@@ -2,6 +2,75 @@ import React, { useEffect, useState } from "react";
 import { api, meta } from "../api.js";
 import { Badge, ErrorBox, Field, Icon } from "../components/ui.jsx";
 
+function AnalysisModel() {
+  const [saved, setSaved] = useState(null);
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState(null);
+  function load(data) {
+    setSaved(data);
+    setForm({ base_url: data.base_url, model_name: data.model_name, api_key: "" });
+  }
+  useEffect(() => { api("/api/settings/analysis").then(load).catch(setError); }, []);
+  if (!form) return error ? <ErrorBox error={error} /> : <p role="status">Loading model…</p>;
+  const changedURL = form.base_url.trim().replace(/\/+$/, "").replace(/\/chat\/completions$/, "") !== saved.base_url;
+  const needsKey = !saved.key_configured || changedURL;
+  const dirty = form.api_key || changedURL || form.model_name !== saved.model_name;
+  function edit(field) {
+    return (e) => {
+      setError(null);
+      setStatus("");
+      setForm({ ...form, [field]: e.target.value });
+    };
+  }
+  async function submit(test) {
+    setBusy(test ? "test" : "save");
+    setError(null);
+    setStatus("");
+    try {
+      if (test) {
+        await api("/api/settings/analysis/test", { method: "POST" });
+        setStatus("Connection successful.");
+      } else {
+        load(await api("/api/settings/analysis", { method: "PUT", body: form }));
+        setStatus("Saved. Ready for the next analysis.");
+      }
+    } catch (e) { setError(e); }
+    finally { setBusy(""); }
+  }
+  return (
+    <form className="card card-pad" style={{ marginBottom: 14 }}
+      onSubmit={(e) => { e.preventDefault(); submit(false); }}>
+      <div className="row">
+        <h3 style={{ margin: 0 }}>Analysis model</h3>
+        <Badge tone={saved.key_configured ? "real" : "det"}>{saved.key_configured ? "Key saved" : "Setup needed"}</Badge>
+      </div>
+      <p className="muted">Shared by failure attribution, root cause analysis, flow graphs and repair suggestions.</p>
+      <Field label="API base URL" hint="OpenAI-compatible. You can also paste the full /chat/completions URL.">
+        <input required type="url" disabled={!!busy} value={form.base_url} onChange={edit("base_url")} spellCheck={false} />
+      </Field>
+      <Field label="Model">
+        <input required value={form.model_name} disabled={!!busy} onChange={edit("model_name")} spellCheck={false} />
+      </Field>
+      <Field label="API key" hint={saved.custom_config ? "Saved locally in the file selected by LONGTRAJ_CONFIG." : "Saved locally in config.json. Keep this file private."}>
+        <input required={needsKey} type="password" autoComplete="new-password" disabled={!!busy}
+          value={form.api_key} onChange={edit("api_key")}
+          placeholder={needsKey ? "Enter your API key" : "Leave blank to keep the saved key"} />
+      </Field>
+      <ErrorBox error={error} />
+      <div className="row">
+        <button type="submit" className="primary" disabled={!!busy || !dirty}><Icon name="save" /> {busy === "save" ? "Saving…" : "Save model"}</button>
+        <button type="button" disabled={!!busy || !saved.key_configured || !!dirty} onClick={() => submit(true)}>
+          {busy === "test" ? "Testing…" : "Test connection"}
+        </button>
+        {status && <span className="muted" role="status">{status}</span>}
+      </div>
+      <div className="field-hint" style={{ marginTop: 8 }}>Testing sends a short message without trace data. Provider charges may apply.</div>
+    </form>
+  );
+}
+
 export default function SettingsPage() {
   const [info, setInfo] = useState(null);
   const [form, setForm] = useState({ base_url: "", default_model: "" });
@@ -16,9 +85,10 @@ export default function SettingsPage() {
   return (
     <div className="page" style={{ maxWidth: 760 }}>
       <div className="page-head"><h1>Settings</h1></div>
+      <AnalysisModel />
       <div className="card card-pad" style={{ marginBottom: 14 }}>
         <h3 style={{ marginTop: 0 }}>Workflow model (OpenAI-compatible)</h3>
-        <p className="muted">For failure attribution and repair suggestions, run <code>tracespider configure</code> in your terminal.</p>
+        <p className="muted">Only used when running workflows.</p>
         <div className="row" style={{ marginBottom: 12 }}>
           API key {info.provider.openai_key_configured ? <Badge tone="real">Configured</Badge> : <Badge tone="det">Missing</Badge>}
         </div>

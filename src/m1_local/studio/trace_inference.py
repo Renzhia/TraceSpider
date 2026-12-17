@@ -73,7 +73,7 @@ def _client_class():
 def _model_settings() -> tuple[str, str | None]:
     model = localizer._config_value("model_name") or localizer._config_value("model")
     if not localizer.config_path().is_file():
-        return model, "Run tracespider configure to connect a model."
+        return model, "Connect an analysis model in Settings."
     try:
         _client_class()
     except ImportError:
