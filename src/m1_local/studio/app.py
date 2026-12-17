@@ -305,11 +305,14 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
 
     @app.put("/api/settings/provider")
     async def set_provider(body: ProviderSettings) -> dict[str, Any]:
-        base_url = body.base_url.strip()
-        if base_url and not base_url.startswith(("http://", "https://")):
-            raise HTTPException(422, "base_url must start with http:// or https://")
-        saved = store.get_settings().get("provider") or {}
-        provider = {**saved, "base_url": base_url, "default_model": body.default_model.strip()}
+        # Localization and workflow settings can be saved independently.
+        provider = store.get_settings().get("provider") or {}
+        if "base_url" in body.model_fields_set:
+            url = body.base_url.strip()
+            with model_settings.safe_errors():
+                provider["base_url"] = model_settings.base_url(url) if url else ""
+        if "default_model" in body.model_fields_set:
+            provider["default_model"] = body.default_model.strip()
         if body.localization is not None:
             provider["localization"] = {"use_shared_provider": body.localization.use_shared_provider,
                                         "model": body.localization.model.strip()}

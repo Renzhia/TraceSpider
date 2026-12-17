@@ -42,7 +42,7 @@ function SidebarInfo({ info }) {
   const localization = info?.localization;
   const shared = localization?.use_shared_provider;
   const model = shared ? info.provider.default_model : localization?.model || localization?.configured_model;
-  const mode = shared ? "Shared" : "Separate";
+  const mode = shared ? "Workflow" : localization?.model ? "Custom" : "Analysis";
   return (
     <div className="sidebar-info">
       <div className={"sidebar-status is-" + status} role="status">

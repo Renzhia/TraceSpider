@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, meta } from "../api.js";
 import { Badge, ErrorBox, Field, Icon } from "../components/ui.jsx";
 
-function AnalysisModel({ onSaved }) {
+function AnalysisModel({ onSaved, hasLocalizationOverride }) {
   const [saved, setSaved] = useState(null);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState("");
@@ -35,24 +35,26 @@ function AnalysisModel({ onSaved }) {
       } else {
         load(await api("/api/settings/analysis", { method: "PUT", body: form }));
         onSaved(await meta(true));
-        setStatus("Saved. Ready for the next analysis.");
+        setStatus("Analysis model saved.");
       }
     } catch (e) { setError(e); }
     finally { setBusy(""); }
   }
   return (
-    <form className="card card-pad" style={{ marginBottom: 14 }}
+    <form className="card card-pad settings-analysis"
       onSubmit={(e) => { e.preventDefault(); submit(false); }}>
       <div className="row">
-        <h3 style={{ margin: 0 }}>Analysis model</h3>
+        <Icon name="llm" size={19} /><h2>Analysis model</h2>
         <Badge tone={saved.key_configured ? "real" : "det"}>{saved.key_configured ? "Key saved" : "Setup needed"}</Badge>
       </div>
-      <p className="muted">Used for diagnosis and repairs. Localization and LongTraj use this model by default.</p>
-      <Field label="API base URL" hint="OpenAI-compatible. You can also paste the full /chat/completions URL.">
+      <p className="muted">{hasLocalizationOverride
+        ? "Used for diagnosis and repair suggestions. Localization has its own setting below."
+        : "One model for failure attribution, Trace Flow, diagnosis and repair suggestions."}</p>
+      <Field label="API base URL" hint="OpenAI-compatible. A full /chat/completions URL also works.">
         <input required type="url" disabled={!!busy} value={form.base_url} onChange={edit("base_url")} spellCheck={false} />
       </Field>
       <Field label="Model">
-        <input required value={form.model_name} disabled={!!busy} onChange={edit("model_name")} spellCheck={false} />
+        <input required maxLength={256} value={form.model_name} disabled={!!busy} onChange={edit("model_name")} spellCheck={false} />
       </Field>
       <Field label="API key" hint={saved.custom_config ? "Saved locally in the file selected by LONGTRAJ_CONFIG." : "Saved locally in config.json. Keep this file private."}>
         <input required={needsKey} type="password" autoComplete="new-password" disabled={!!busy}
@@ -67,80 +69,138 @@ function AnalysisModel({ onSaved }) {
         </button>
         {status && <span className="muted" role="status">{status}</span>}
       </div>
-      <div className="field-hint" style={{ marginTop: 8 }}>Testing sends a short message without trace data. Provider charges may apply.</div>
+      <div className="field-hint" style={{ marginTop: 8 }}>Testing sends one short message without trace data. Charges may apply.</div>
     </form>
+  );
+}
+
+function Option({ icon, title, value, children }) {
+  return (
+    <details className="settings-option">
+      <summary>
+        <Icon name={icon} size={18} />
+        <strong>{title}</strong>
+        <span className="settings-value" title={value}>{value}</span>
+        <Icon name="back" />
+      </summary>
+      <div className="settings-body">{children}</div>
+    </details>
+  );
+}
+
+function ProviderForm({ label, body, dirty, disabled, onSaved, children }) {
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState(null);
+  async function save(event) {
+    event.preventDefault();
+    if (busy || disabled || !dirty) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(await api("/api/settings/provider", { method: "PUT", body }));
+      setSaved(true);
+    } catch (e) { setError(e); }
+    finally { setBusy(false); }
+  }
+  return (
+    <form onSubmit={save} onChange={() => { setSaved(false); setError(null); }}>
+      <fieldset disabled={busy}>
+        {children}
+        <ErrorBox error={error} />
+        <div className="row">
+          <button type="submit" disabled={!dirty || disabled}>{busy ? "Saving…" : label}</button>
+          {saved && !dirty && <span className="muted" role="status">Saved.</span>}
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
+function Localization({ info, onSaved }) {
+  const { provider, localization } = info;
+  const current = localization.use_shared_provider ? "workflow" : localization.model ? "custom" : "analysis";
+  const [mode, setMode] = useState(current);
+  const [model, setModel] = useState(localization.model);
+  const missing = mode === "workflow" && !provider.openai_key_configured;
+  const choice = { use_shared_provider: mode === "workflow", model: mode === "analysis" ? "" : model.trim() };
+  const dirty = current !== mode || (mode === "custom" && choice.model !== localization.model);
+  const summary = current === "workflow" ? "Workflow · " + provider.default_model
+    : current === "custom" ? localization.model : "Same as analysis";
+  return (
+    <Option title="Localization model" icon="radar" value={summary}>
+      <ProviderForm label="Save localization" body={{ localization: choice }} dirty={dirty}
+        disabled={missing || (mode === "custom" && !choice.model)} onSaved={onSaved}>
+        <Field label="Use for root cause localization and Trace Flow">
+          <select value={mode} onChange={(e) => setMode(e.target.value)}>
+            <option value="analysis">Same as analysis</option>
+            <option value="custom">Another model from the same provider</option>
+            <option value="workflow">Use workflow model</option>
+          </select>
+        </Field>
+        {mode === "custom" && (
+          <Field label="Localization model name" hint="Uses the saved analysis URL and API key.">
+            <input required maxLength={120} value={model} spellCheck={false} onChange={(e) => setModel(e.target.value)} />
+          </Field>
+        )}
+        {mode === "workflow" && <p className="muted">
+          {missing ? "Set OPENAI_API_KEY on the server before using the workflow model."
+            : <>Uses <strong>{provider.default_model}</strong> at {provider.base_url} with the workflow key.</>}
+        </p>}
+      </ProviderForm>
+    </Option>
+  );
+}
+
+function Workflow({ provider, onSaved }) {
+  const [url, setUrl] = useState(provider.base_url);
+  const [model, setModel] = useState(provider.default_model);
+  const dirty = url.trim() !== provider.base_url || model.trim() !== provider.default_model;
+  return (
+    <Option title="Workflow model" icon="workflow"
+      value={provider.openai_key_configured ? provider.default_model : "Not configured"}>
+      <ProviderForm label="Save workflow" dirty={dirty} disabled={!url.trim() || !model.trim()}
+        body={{ base_url: url.trim(), default_model: model.trim() }} onSaved={onSaved}>
+        <p className="muted">For workflows and OpenAI executors started by TraceSpider. Independently started agents keep their own settings.</p>
+        <Field label="Workflow API base URL" hint={provider.openai_key_configured
+          ? "Requests to this URL use OPENAI_API_KEY from the server."
+          : "Set OPENAI_API_KEY on the server to enable this provider."}>
+          <input type="url" required maxLength={300} value={url} onChange={(e) => setUrl(e.target.value)} />
+        </Field>
+        <Field label="Workflow model name">
+          <input required maxLength={120} value={model} onChange={(e) => setModel(e.target.value)} />
+        </Field>
+      </ProviderForm>
+    </Option>
   );
 }
 
 export default function SettingsPage({ onProviderSaved }) {
   const [info, setInfo] = useState(null);
-  const [form, setForm] = useState({ base_url: "", default_model: "", localization: { use_shared_provider: false, model: "" } });
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState(null);
-  useEffect(() => {
-    meta(true).then((m) => {
-      setInfo(m);
-      setForm({ base_url: m.provider.base_url, default_model: m.provider.default_model,
-        localization: { use_shared_provider: m.localization.use_shared_provider, model: m.localization.model } });
-    }).catch(setError);
-  }, []);
-  const setLocalization = (change) => {
-    setSaved(false);
-    setForm((previous) => ({ ...previous, localization: { ...previous.localization, ...change } }));
-  };
-  const save = async () => {
-    setError(null); setSaved(false);
-    try {
-      const updated = await api("/api/settings/provider", { method: "PUT", body: form });
-      setInfo(updated);
-      setSaved(true);
-      onProviderSaved?.(updated);
-    } catch (e) { setError(e); }
-  };
+  useEffect(() => { meta(true).then(setInfo).catch(setError); }, []);
+  function update(next) {
+    setInfo(next);
+    onProviderSaved?.(next);
+  }
   if (!info) return <div className="page">{error ? <ErrorBox error={error} /> : <p role="status">Loading settings…</p>}</div>;
   return (
-    <div className="page" style={{ maxWidth: 760 }}>
+    <div className="page settings-page">
       <div className="page-head"><h1>Settings</h1></div>
-      <AnalysisModel onSaved={(m) => { setInfo(m); onProviderSaved?.(m); }} />
-      <div className="card card-pad" style={{ marginBottom: 14 }}>
-        <h3 style={{ marginTop: 0 }}>Workflow model (OpenAI-compatible)</h3>
-        <p className="muted">Used by workflows and OpenAI executors launched here.</p>
-        <div className="row" style={{ marginBottom: 12 }}>
-          API key {info.provider.openai_key_configured ? <Badge tone="real">Configured</Badge> : <Badge tone="det">Missing</Badge>}
-        </div>
-        {!info.provider.openai_key_configured && <p className="muted">Set <code>OPENAI_API_KEY</code> in the server environment to use a model provider.</p>}
-        <Field label="Base URL"><input value={form.base_url} onChange={(e) => setForm({ ...form, base_url: e.target.value })} /></Field>
-        <Field label="Default model">
-          <input value={form.default_model} onChange={(e) => setForm({ ...form, default_model: e.target.value })} />
-        </Field>
-        <h3>Localization model</h3>
-        <label className="check" style={{ marginBottom: 12 }}>
-          <input type="checkbox" checked={form.localization.use_shared_provider}
-            onChange={(e) => setLocalization({ use_shared_provider: e.target.checked })} />
-          Use the connected executor model
-        </label>
-        {form.localization.use_shared_provider ? (
-          <p className="muted" style={{ marginTop: 0 }}>
-            Localization uses the default model and provider above. Executors started independently keep their own settings.
-          </p>
-        ) : (
-          <Field label="Localizer model" hint="Leave blank to use the analysis model. An override uses the same URL and API key.">
-            <input value={form.localization.model} placeholder={info.localization.configured_model || "Server default"}
-              onChange={(e) => setLocalization({ model: e.target.value })} />
+      <AnalysisModel onSaved={update} hasLocalizationOverride={info.localization.use_shared_provider || !!info.localization.model} />
+      <h2>Optional settings</h2>
+      <div className="card">
+        <Localization info={info} onSaved={update} />
+        <Workflow provider={info.provider} onSaved={update} />
+        <Option title="Trace collection" icon="plug" value="OTLP / HTTP">
+          <Field label="OTLP/HTTP endpoint" hint="Send traces from your agent to this address.">
+            <input readOnly value={info.otlp_endpoint} onFocus={(e) => e.target.select()} />
           </Field>
-        )}
-        <ErrorBox error={error} />
-        <div className="row"><button className="primary" onClick={save}><Icon name="save" /> Save</button>{saved && <span className="muted" role="status">Saved.</span>}</div>
+        </Option>
       </div>
-      <div className="card card-pad">
-        <h3 style={{ marginTop: 0 }}>Trace collection</h3>
-        <Field label="OTLP/HTTP endpoint">
-          <input readOnly value={info.otlp_endpoint} onFocus={(e) => e.target.select()} />
-        </Field>
-        {info.recovered_runs.length > 0 && (
-          <p className="muted">{info.recovered_runs.length} interrupted {info.recovered_runs.length === 1 ? "run can" : "runs can"} be resumed from <a href="#/runs">Runs</a>.</p>
-        )}
-      </div>
+      {info.recovered_runs.length > 0 && (
+        <p className="muted">{info.recovered_runs.length} interrupted {info.recovered_runs.length === 1 ? "run can" : "runs can"} be resumed from <a href="#/runs">Runs</a>.</p>
+      )}
     </div>
   );
 }

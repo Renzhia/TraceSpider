@@ -82,3 +82,25 @@ def test_probe_only_uses_saved_provider(settings, monkeypatch):
     status = 401
     result = client.post(API + "/test")
     assert result.status_code == 422 and "401" in result.text and MODEL["api_key"] not in result.text
+
+
+def test_localization_and_workflow_save_independently(settings, monkeypatch):
+    client, config = settings
+    monkeypatch.setenv("OPENAI_API_KEY", "workflow-fixture")
+    assert client.put(API, json=MODEL).is_success
+    original = config.read_bytes()
+    endpoint = "/api/settings/provider"
+    choice = {"use_shared_provider": False, "model": "loc-only"}
+    assert client.put(endpoint, json={"localization": choice}).is_success
+    assert client.app.state.store.get_settings()["provider"] == {"localization": choice}
+    assert client.get("/api/localize/info").json()["model"] == "loc-only"
+    workflow = {"default_model": "runner", "base_url": "https://runner.test/v1"}
+    response = client.put(endpoint, json=workflow)
+    assert response.json()["localization"]["model"] == "loc-only"
+    assert client.get("/api/localize/info").json()["model"] == "loc-only"
+    for shared, name in [(True, "runner"), (False, "demo")]:
+        response = client.put(endpoint, json={"localization": {"use_shared_provider": shared}})
+        assert response.json()["provider"] == {**workflow, "openai_key_configured": True}
+        assert "workflow-fixture" not in response.text
+        assert client.get("/api/localize/info").json()["model"] == name
+    assert config.read_bytes() == original

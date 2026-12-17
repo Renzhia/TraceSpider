@@ -72,7 +72,9 @@ Open **Settings → Analysis model**. By default, LongTraj and HarnessFix share 
 
 TraceSpider stores the key in plain text in the local, Git-ignored `config.json`. Settings displays only whether a key is saved. If you set `LONGTRAJ_CONFIG` before starting the server, Settings reads and updates that file instead. Keep it private. For initial setup in a terminal, `uv run tracespider configure` creates a configuration without overwriting an existing file.
 
-**Settings → Localization model** lets you override the model used to locate failures and build LongTraj graphs. Leave the field blank to use the analysis model, or select **Use the connected executor model** to share the workflow provider and its `OPENAI_API_KEY`. The sidebar shows the current choice. Diagnosis and repairs still use **Analysis model**.
+For most traces, **Analysis model** is the only setup you need. Under **Optional settings**, expand **Localization model** to change which model locates failures and builds Trace Flow. Choose **Same as analysis**, **Another model from the same provider** (reuses the analysis URL and key), or **Use workflow model** (uses the workflow provider and its server-side `OPENAI_API_KEY`). Select **Save localization**. The sidebar shows the active model and its source.
+
+**Workflow model** controls workflows and OpenAI executors launched by TraceSpider. **Save workflow** updates that provider independently. Diagnosis, repairs and **Test connection** always use **Analysis model**.
 
 **Privacy.** The server listens on loopback. Traces and analysis records are stored locally. Model requests can include messages, tool outputs and relevant source excerpts. Review sensitive data before sending it to a provider. Keep credentials, databases and private traces out of Git and issue reports.
 

@@ -17,7 +17,7 @@ uv run --extra agents tracespider studio
 3. 初次体验选择 **Deterministic**，无需模型密钥。点击 **Add connector**，然后在卡片上点击 **Start executor**。
 4. 状态变为 **connected** 后填写任务，例如“编写一个检查 UUID 格式的函数”，点击 **Run on executor**。
 
-选择 **Real model** 时，需在工作台进程的环境中设置 `OPENAI_API_KEY`。浏览器任务还需安装 Chromium，并使用 `--extra browser` 启动工作台，详见[按需安装](../USER_GUIDE.md#按需安装)。要停止由工作台启动的进程，点击 **Stop executor**。
+选择 **Real model** 时，需在工作台进程的环境中设置 `OPENAI_API_KEY`。要指定服务地址和模型名，展开 **Settings → Optional settings → Workflow model**，点击 **Save workflow**，然后启动执行器。自行启动的执行器沿用自身配置。浏览器任务还需安装 Chromium，并使用 `--extra browser` 启动工作台，详见[按需安装](../USER_GUIDE.md#按需安装)。要停止由工作台启动的进程，点击 **Stop executor**。
 
 ## 连接独立运行的智能体
 

@@ -40,7 +40,15 @@ uv run --locked tracespider studio --demo
 
 密钥以明文保存在 Git 忽略的本地 `config.json` 中，界面只显示是否已保存。启动前若设置了 `LONGTRAJ_CONFIG`，界面会直接读写该文件，请妥善保管。首次配置也可使用 `uv run tracespider configure`，此命令会保留已有文件。
 
-**Settings → Localization model** 可以单独指定定位和 LongTraj 建图使用的模型。留空沿用分析模型。勾选 **Use the connected executor model** 并点击 **Save**，就会改用 **Workflow model** 的地址、模型和 `OPENAI_API_KEY`。侧栏显示当前定位模型。根因分析和修复建议仍使用 **Analysis model**。
+通常只需设置 **Analysis model**。如果希望 LongTraj 定位和建图使用其他模型，展开 **Optional settings → Localization model**，选择后点击 **Save localization**。
+
+| 选项 | 定位和建图使用的配置 |
+| --- | --- |
+| **Same as analysis**（默认） | 沿用分析模型。更换分析模型后，定位也会随之更新 |
+| **Another model from the same provider** | 单独填写模型名，沿用分析服务的地址和密钥 |
+| **Use workflow model** | 使用工作流模型的地址、模型名和服务端的 `OPENAI_API_KEY` |
+
+侧栏显示当前定位模型及其来源。根因分析、修复建议和 **Test connection** 始终使用 **Analysis model**。展开 **Workflow model** 可单独配置工作流和由工作台启动的 OpenAI 执行器。**Trace collection** 提供接收外部轨迹的 OTLP 地址。
 
 在 **Steps** 点击 **Locate root cause step**，再点击 **Analyze step N**。没有定位结果时可以直接点击 **Analyze root cause**。定位完成后点击结果旁的 **View Trace Flow** 查看根因步附近的关系。缺少完整流图时，定位过程可能发起额外的建图请求。跟随分析中的步骤链接核对证据，在 **Fix proposal** 查看修复方向。详见[失败归因与根因分析](docs/root-cause.md)。
 

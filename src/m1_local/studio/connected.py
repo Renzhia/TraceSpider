@@ -287,7 +287,7 @@ class ConnectedService:
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
         if provider is not None:
             env.update(OPENAI_API_KEY=provider.api_key, OPENAI_BASE_URL=provider.base_url)
-            if provider_settings is not None:
+            if provider_settings and "default_model" in provider_settings:
                 env.update(ORCHESTRATOR_MODEL=provider.default_model, WEBSURFER_MODEL=provider.default_model)
         env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(ROOT / "src"), env.get("PYTHONPATH")]))
         Path(cfg["data_dir"]).mkdir(parents=True, exist_ok=True)
