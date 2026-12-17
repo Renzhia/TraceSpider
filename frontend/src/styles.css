@@ -365,6 +365,8 @@ button.chain-step:hover { border-color: var(--mark); }
   border-top: 1px dashed color-mix(in srgb, var(--mark) 30%, var(--border)); }
 .mark-bar { margin: 8px 0; gap: 6px; }
 
+button.root-step-link { background: color-mix(in srgb, var(--root) 12%, var(--panel)); color: var(--root-ink); border-color: transparent; font-weight: 650; }
+button.root-step-link:hover { border-color: var(--root); }
 .focus-link { color: var(--accent); font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .focus-link:hover { text-decoration: underline; }
 

@@ -419,16 +419,14 @@ function LocalizeBar({ runId, steps, onChanged, onPickStep }) {
             <button className="primary" onClick={run} disabled={running || starting}>
               {running || starting ? `locating… ${Math.round(task?.elapsed_s || 0)}s` : "Locate root cause step"}
             </button>
-            <span className="muted" style={{ fontSize: 12 }}>
-              marks the one step most of the evidence points at
-            </span>
-            {task?.status === "done" && (
-              <span className="muted">
-                → step <strong>{task.step}</strong>{" "}(⚑ {task.source})
-              </span>
-            )}
             {task?.status === "failed" && <span className="err">failed: {task.error}</span>}
           </>
+        )}
+        {focus && (
+          <button type="button" className="small root-step-link" onClick={() => onPickStep(focus.step)}
+            title="Show the root cause in the step list">
+            <span aria-hidden="true">⚑</span> Step {focus.step}
+          </button>
         )}
         {located?.flow_error && <span className="muted">{located.flow_error}</span>}
         {focus && <a className="focus-link" href={`#/harness/${runId}?view=focus&step=${focus.step}${focus.span_id

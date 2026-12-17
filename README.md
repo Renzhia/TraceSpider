@@ -88,7 +88,7 @@ Our research covers trajectory analysis [1], dependency modeling and failure att
 | [2] | [From Flat Logs to Dependency Graphs: Hierarchical Failure Attribution for LLM Multi-Agent Systems](https://arxiv.org/abs/2602.23701) | TSE 2026 |
 | [3] | [Seeing the Whole Elephant: A Benchmark for Failure Attribution in LLM-based Multi-Agent Systems](https://aclanthology.org/2026.acl-long.912/) | ACL 2026 · Main Conference |
 | [4] | [VCE-Skill: Enhancing Skill Self-Evolution with Version-Change Experience](https://arxiv.org/abs/2608.16544) | AAAI 2027 |
-| [5] | From Failed Agent Traces to Reliable Harnesses: Diagnosing and Fortifying Runtime Infrastructure Defects | [arXiv](https://arxiv.org/abs/2606.06324) |
+| [5] | [From Failed Agent Traces to Reliable Harnesses: Diagnosing and Fortifying Runtime Infrastructure Defects](https://arxiv.org/abs/2606.06324) | arXiv |
 | [6] | [Diagnosis-Driven Automatic Repair for Agentic Workflow via Symbolic Inference](https://arxiv.org/abs/2607.02882) | arXiv |
 
 ## Documentation
