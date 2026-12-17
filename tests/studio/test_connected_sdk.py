@@ -1,4 +1,4 @@
-"""Agent Studio driving an independently written LangGraph agent through the studio_executor SDK.
+"""TraceSpider driving an independently written LangGraph agent through the studio_executor SDK.
 
 In-process: the real SDK HTTP app (ASGITransport) + the real ConnectedService/store.
 Three processes: the example agent (examples/langgraph_agent/support_agent.py), the Studio server, pytest."""

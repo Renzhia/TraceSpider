@@ -1,4 +1,4 @@
-"""studio_executor SDK on its own (no Agent Studio): a real LangGraph graph with a real checkpointer, driven
+"""studio_executor SDK on its own (no TraceSpider): a real LangGraph graph with a real checkpointer, driven
 through the SDK API and through its HTTP app."""
 from __future__ import annotations
 

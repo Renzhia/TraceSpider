@@ -1,7 +1,7 @@
 """Expose langchain-ai/local-deep-researcher (a third-party LangGraph agent) to TraceSpider.
 
 Nothing in the local-deep-researcher repository is changed. This script imports its *uncompiled* graph builder,
-compiles it with a SQLite checkpointer, describes what Studio may start and edit, and serves it with the
+compiles it with a SQLite checkpointer, describes what TraceSpider may start and edit, and serves it with the
 studio_executor SDK. Run it with the researcher's own virtual environment:
 
     C:\\projects\\local-deep-researcher\\.venv\\Scripts\\python.exe ^

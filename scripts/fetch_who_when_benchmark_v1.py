@@ -74,7 +74,7 @@ def _download(
 ) -> dict[str, Any]:
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": "m1-local-lab-attribution-benchmark-v1/1.0"},
+        headers={"User-Agent": "tracespider-attribution-benchmark-v1/1.0"},
     )
     temporary = destination.with_suffix(destination.suffix + ".part")
     digest = hashlib.sha256()

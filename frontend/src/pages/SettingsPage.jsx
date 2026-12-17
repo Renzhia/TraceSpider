@@ -17,7 +17,8 @@ export default function SettingsPage() {
     <div className="page" style={{ maxWidth: 760 }}>
       <div className="page-head"><h1>Settings</h1></div>
       <div className="card card-pad" style={{ marginBottom: 14 }}>
-        <h3 style={{ marginTop: 0 }}>LLM provider (OpenAI-compatible)</h3>
+        <h3 style={{ marginTop: 0 }}>Workflow model (OpenAI-compatible)</h3>
+        <p className="muted">For failure attribution and repair suggestions, run <code>tracespider configure</code> in your terminal.</p>
         <div className="row" style={{ marginBottom: 12 }}>
           API key {info.provider.openai_key_configured ? <Badge tone="real">Configured</Badge> : <Badge tone="det">Missing</Badge>}
         </div>

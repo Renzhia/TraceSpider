@@ -84,7 +84,7 @@ def create_app(
             await engine.shutdown()
             history_store.remote.client.close()
 
-    app = FastAPI(title="M1 Local Lab", lifespan=lifespan)
+    app = FastAPI(title="TraceSpider Agent API", lifespan=lifespan)
     app.state.runtime = engine
     app.state.csrf_token = csrf_token
     from .historical_observation import HistoryStore

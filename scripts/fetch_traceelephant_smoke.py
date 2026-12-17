@@ -18,7 +18,7 @@ EXPECTED_ARCHIVE_SIZE = 596_610_649
 MAX_RANGE_BYTES = 16 * 1024 * 1024
 MAX_TOTAL_BYTES = 32 * 1024 * 1024
 MAX_MEMBER_BYTES = 2 * 1024 * 1024
-USER_AGENT = "m1-local-lab-external-dataset-smoke/1"
+USER_AGENT = "tracespider-external-dataset-smoke/1"
 
 
 @dataclass(frozen=True)

@@ -129,7 +129,7 @@ def create_observation_app(*, endpoint='http://127.0.0.1:6006', directory=None,
         if isinstance(store.remote, PhoenixHistory):
             store.remote.client.close()
 
-    app = FastAPI(title='M1 Local Historical Observation', lifespan=lifespan)
+    app = FastAPI(title='TraceSpider Historical Traces', lifespan=lifespan)
     hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
 
     @app.middleware('http')

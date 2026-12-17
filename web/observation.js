@@ -56,7 +56,7 @@ async function select(identity) {
   el("trace-counts").textContent = `原始 ${t.original_steps} 步 · 保留 ${t.retained_steps} · 排除 ${t.excluded_steps} · 截断：无。捕获完整性未保证，文件内保留完整。`;
   el("trace-identity").textContent = `Project：${t.project} · Trace ID：${t.trace_id}`;
   el("provenance").textContent = JSON.stringify({source:t.source, version:t.source_version, version_source:t.version_source, files:t.files, adapter:t.adapter_version,
-    completeness:t.completeness, exclusions:t.exclusion_reasons, issues:t.issues, trace_origin:t.trace_origin, executed_by_m1_local:t.executed_by_m1_local, external_task_executed:t.external_task_executed}, null, 2);
+    completeness:t.completeness, exclusions:t.exclusion_reasons, issues:t.issues, trace_origin:t.trace_origin, executed_by_local_runtime:t.executed_by_m1_local, external_task_executed:t.external_task_executed}, null, 2);
   await loadSteps(generation);
 }
 async function loadSteps(generation = observation.generation) {

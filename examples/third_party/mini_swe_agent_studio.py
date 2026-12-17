@@ -2,7 +2,7 @@
 
 The subject of this lab is the coding agent itself — the runs that get attributed and diagnosed are
 produced by mini-swe-agent as it shipped, *before* HarnessFix's repairs. This script mounts exactly
-that checkout (``task_agent/mini-swe-agent``) so Studio can run it, pause it, fork it and replay it:
+that checkout (``task_agent/mini-swe-agent``) so TraceSpider can run it, pause it, fork it and replay it:
 
     .venv/bin/python examples/third_party/mini_swe_agent_studio.py --port 8032 --cwd /path/to/repo
 
@@ -15,9 +15,9 @@ schema, ``parse_toolcall_actions``, the observation template, and the submission
 node is one agent step, so every model call lands on its own checkpoint.
 
 The one deliberate substitution: the model transport. The checkout talks to models through litellm,
-which is not installed in the Studio venv; ``OpenAIToolCallModel`` speaks the same tool-calling
+which is not installed in the TraceSpider environment; ``OpenAIToolCallModel`` speaks the same tool-calling
 dialogue over the ``openai`` SDK (same ``bash`` tool, same action parsing, same observation
-rendering), reading endpoint and credentials from the Studio's ``config.json``.
+rendering), reading endpoint and credentials from TraceSpider's ``config.json``.
 
 Which checkout matters. ``--agent-home`` defaults to the pre-improvement copy; pointing it at
 ``HarnessFix/task_agent/final/swe`` runs the repaired harness instead. A trajectory records the
@@ -55,7 +55,7 @@ def add_paths(home: Path) -> None:
 
 
 def load_model_settings(config_path: Path) -> dict[str, Any]:
-    """Model endpoint from the Studio's own config.json — the same file every other analysis reads."""
+    """Model endpoint from TraceSpider's own config.json — the same file every other analysis reads."""
     raw = json.loads(config_path.read_text()) if config_path.is_file() else {}
     if isinstance(raw.get("llm"), dict):
         raw = {**raw, **raw["llm"]}
@@ -314,7 +314,7 @@ def main() -> None:
     parser.add_argument("--agent-home", default=None,
                         help="mini-swe-agent checkout (default: the sibling HarnessFix pre-improvement copy)")
     parser.add_argument("--config", default=str(STUDIO_ROOT / "config.json"),
-                        help="Studio model config (base_url / api_key / model_name)")
+                        help="TraceSpider model config (base_url / api_key / model_name)")
     parser.add_argument("--data-dir", default=str(STUDIO_ROOT / "data" / "third_party" / "mini-swe-agent"))
     parser.add_argument("--env", choices=["local", "docker"], default="local",
                         help="local shell (default) or the benchmark's docker image")

@@ -5,9 +5,9 @@ from .m1_legacy import M1LegacyConnector
 
 CONNECTOR_KINDS = {
     "m1_legacy": {
-        "kind": "m1_legacy", "name": "M1 LangGraph executor",
-        "description": "The original Planner → Orchestrator → workers executor (m1_local.runtime) running in its own process "
-                       "with its own checkpoint database. The Studio drives it through its HTTP control API.",
+        "kind": "m1_legacy", "name": "Built-in LangGraph Agent",
+        "description": "A planner, orchestrator and workers run in a separate process "
+                       "with its own checkpoint database. TraceSpider controls it through its HTTP control API.",
         "launchable": True,
     },
     "studio_executor": {

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tracespider"
 version = "0.1.0"
-description = "Inspect LLM agent trajectories, localize failure steps and compare replays"
+description = "An AI agent debugging workbench for trajectory analysis, failure attribution, root cause diagnosis, and repair guidance."
 requires-python = ">=3.11,<3.12"
 dependencies = [
   "openai>=1.30",

@@ -74,7 +74,7 @@ def test_local_host_origin_csrf_and_run_api(settings, monkeypatch):
         page = client.get("/execution")
         assert page.status_code == 200
         assert "新任务" in page.text
-        assert "本地 Magentic-One 控制台" in page.text
+        assert "源生-溯因 · 智能体控制台" in page.text
         assert "\ufffd" not in page.text
         css = client.get("/static/style.css")
         script = client.get("/static/app.js")

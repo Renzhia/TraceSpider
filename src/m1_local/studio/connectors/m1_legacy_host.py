@@ -1,4 +1,4 @@
-"""Start the original M1 executor (AgentRuntime + its HTTP control API) as a separate process.
+"""Start the built-in agent (AgentRuntime + its HTTP control API) as a separate process.
 
 TraceSpider launches this when the user clicks "Start executor". Nothing here re-implements the
 executor: it builds ``m1_local.api.create_app`` around ``AgentRuntime`` with an isolated data directory,

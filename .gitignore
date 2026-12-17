@@ -85,3 +85,6 @@ Thumbs.db
 *.zip
 *.pptx
 *.mp4
+
+# Local development notes, screenshots and verification reports
+/.local-notes/

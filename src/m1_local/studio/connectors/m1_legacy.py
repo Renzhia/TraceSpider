@@ -1,4 +1,4 @@
-"""Connector for the original M1 LangGraph executor (``m1_local.api`` / ``AgentRuntime``).
+"""Connector for the built-in LangGraph agent (``m1_local.api`` / ``AgentRuntime``).
 
 The executor keeps running in its own process with its own checkpoint database and its own HTTP
 control API (runs, history, pause, resume, replay, fork). This connector only translates that API into
@@ -112,7 +112,7 @@ class M1LegacyConnector(ExecutorConnector):
                  for n in graph["nodes"] if n["id"] not in {"__start__", "__end__"}]
         declared = set((session.get("capabilities") or {}).get("fork_fields") or [])
         return {
-            "name": "M1 LangGraph executor", "framework": "langgraph", "protocol": "m1-legacy-http",
+            "name": "Built-in LangGraph Agent", "framework": "langgraph", "protocol": "m1-legacy-http",
             "graph": {"nodes": nodes, "edges": graph["edges"], "source": graph_source},
             "capabilities": dict(CAPABILITIES),
             "fork_fields": [f for f in FORK_FIELDS if not declared or f["path"] in declared],

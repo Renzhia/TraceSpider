@@ -1,6 +1,6 @@
 """An independently written LangGraph agent, made debuggable by TraceSpider with the studio-executor SDK.
 
-It does not import anything from TraceSpider or m1_local: it is an ordinary LangGraph program with its own
+It does not import anything from the TraceSpider backend: it is an ordinary LangGraph program with its own
 SQLite checkpointer, plus ~10 lines that expose it (see the bottom of the file).
 
 Graph:  classify -> lookup (tool: knowledge base) -> draft -> review --APPROVED--> finalize
@@ -9,7 +9,7 @@ Graph:  classify -> lookup (tool: knowledge base) -> draft -> review --APPROVED-
     python examples/langgraph_agent/support_agent.py --port 8020                   # deterministic, offline
     python examples/langgraph_agent/support_agent.py --port 8020 --mode openai     # real model (OPENAI_API_KEY)
 
-Then in TraceSpider: Connected agents -> Connect executor -> "Any LangGraph agent (studio-executor SDK)",
+Then in TraceSpider: Connected agents -> Connect executor -> "Any LangGraph agent wrapped with the studio-executor SDK",
 URL http://127.0.0.1:8020 and the token printed at startup (or set STUDIO_EXECUTOR_TOKEN beforehand).
 """
 from __future__ import annotations
@@ -143,7 +143,7 @@ async def main() -> None:
     await saver.setup()
     graph = build(Model(args.mode), saver)
 
-    # ---- the only Studio-specific part: describe what may be started and edited, then serve -------------
+    # ---- the only TraceSpider-specific part: describe what may be started and edited, then serve -------------
     from studio_executor import ForkField, StudioExecutor, serve_async
 
     executor = StudioExecutor(

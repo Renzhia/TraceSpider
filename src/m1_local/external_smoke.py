@@ -47,7 +47,7 @@ def ensure_phoenix_dataset(
                 name=name,
                 examples=examples,
                 dataset_description=(
-                    "Bounded imported-history compatibility samples. These examples are not m1-local-lab executions."
+                    "Bounded imported-history compatibility samples. These examples were recorded outside TraceSpider."
                 ),
             ),
             True,
