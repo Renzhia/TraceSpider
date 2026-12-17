@@ -61,7 +61,7 @@ export default function App() {
       <div className="page">
         <h1>Harness representation</h1>
         <p className="muted">
-          Open a run and select “HTIR flow graph” to see how its steps relate.
+          Open a run and select “Flow graph” to see how its steps relate.
         </p>
         <a href="#/traces">Browse external traces</a> · <a href="#/connected">Connected agents</a>
       </div>

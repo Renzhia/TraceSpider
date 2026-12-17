@@ -80,7 +80,7 @@ def parser() -> argparse.ArgumentParser:
     studio.add_argument("--port", type=int, default=8100)
     studio.add_argument("--data-dir", type=Path, default=None, help="Defaults to data/studio")
     studio.add_argument("--demo", action="store_true",
-                        help="Open the synthetic shipping example in data/studio-demo/")
+                        help="Open the Ansible handoff example in data/studio-demo/")
     observe = sub.add_parser("observe", help="No-Key local historical observation; execution APIs disabled")
     observe.add_argument("--phoenix-url", default="http://127.0.0.1:6006")
     observe.add_argument("--port", type=int, default=8000)
@@ -90,21 +90,37 @@ def parser() -> argparse.ArgumentParser:
 
 
 def _demo_data_dir(target: Path | None) -> Path:
-    """Seed an isolated demo from a synthetic trace on first use."""
+    """Load the trace and its saved LongTraj edges once, respecting later deletions."""
+    from .studio.app import tree_order
+    from .studio.converters import trajectory_run_id
     from .studio.otlp import ingest_file
+    from .studio.steps import build_steps
     from .studio.store import StudioStore
+    from .studio.trace_longtraj import LongTrajInference
 
     root = Path(__file__).resolve().parents[2]
     target = target or root / "data" / "studio-demo"
-    db = target / "studio.sqlite"
-    if not db.exists():
-        sample = root / "demo-data" / "shipping.json"
+    sample = root / "demo-data" / "ansible-016.json"
+    store = StudioStore(target / "studio.sqlite")
+    try:
+        if store.get_settings().get("demo_ansible_016_loaded"):
+            return target
         payload = sample.read_bytes()
-        store = StudioStore(db)
-        try:
+        task_id = json.loads(payload)["question_ID"]
+        run_id = trajectory_run_id(task_id)
+        # Preserve existing user imports, including any newer graph or marks.
+        if store.get_run(run_id) is None:
+            report = sample.with_name("ansible-016-flow.json").read_text(encoding="utf-8")
             ingest_file(store, payload, sample.name)
-        finally:
-            store.close()
+            try:
+                steps = build_steps(tree_order(store.spans(run_id)))
+                LongTrajInference(target / "htir-longtraj").import_result(run_id, task_id, steps, report)
+            except Exception:
+                store.delete_external_run(run_id)
+                raise
+        store.set_setting("demo_ansible_016_loaded", True)
+    finally:
+        store.close()
     return target
 
 

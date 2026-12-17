@@ -12,7 +12,7 @@ When an agent gives a wrong answer, which decision first sent it off course? Tra
 | Task | What you can do |
 | --- | --- |
 | Trace analysis | Import OpenTelemetry exports, Codex sessions or message histories such as LongRCA. Inspect numbered steps, tool results and timing. |
-| Failure attribution | Use the bundled LongTraj engine to identify a candidate step. Compare its prediction with dataset labels and your own marks. |
+| Failure attribution | Use the bundled LongTraj engine to identify a candidate step. Check its prediction against the original messages and your own marks. |
 | Root cause diagnosis | Explain a located step or let the model choose a step. Follow the evidence chain back to the trace. |
 | Dependency graphs | Explore data and control flow using rules, model inference or LongTraj. |
 | Repair guidance | Review the direction suggested by HarnessFix. Bind a source directory to request a scoped change for review. |
@@ -47,17 +47,20 @@ On Windows use `py -3.11 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` for t
 
 ## Analyze Your First Trace
 
-Open **shipping-threshold** and select **Steps**. The [sample](demo-data/shipping.json) asks whether an order of exactly $50 qualifies for free shipping.
+**The tests passed. Why did the patch still fail?** Open **swe_bench_pro__016 → Steps**. In this [250-step Ansible trace](demo-data/ansible-016.json), three agents try to prevent duplicate loop evaluation. Start at the end and work back to the decision that shaped the patch.
 
-| Step | Recorded evidence | Interpretation |
-| --- | --- | --- |
-| 2 · Policy | Free shipping on orders of $50 or more | The threshold includes $50. |
-| 3 · Calculator | `50 > 50` | The comparison incorrectly excludes the boundary. |
-| 5 · Support | The order does not qualify. | The final answer carries the earlier mistake forward. |
+| Step | What to check |
+| --- | --- |
+| 249 · DiagnostAgent | The final report says all tests passed. Which behavior did the agents actually verify? |
+| 231 · JudgeAgent | The reviewer confirms that delegation happens before loop processing. Was that the right place to resolve it? |
+| 110 · ActionAgent | The edit resolves delegation in `TaskExecutor.run()`, before `_get_loop_items()`. This also affects callers that only enter `run()`. |
+| 49 · DiagnostAgent | The handoff already specifies that order. The executor followed the plan. |
 
-The reference annotation points to step 3. After [connecting a model](#model-configuration), select **Locate root cause step**. The step list scrolls to the prediction. Choose **Analyze step N** and follow the numbered links to check the explanation. A prediction can differ from the reference.
+**Inspect the handoff without an API key.** Open **Flow graph → LongTraj**. In **Focus**, enter `49` in **Step or action** and press Enter. Check both **S49 → S50** arrows. **Data flow** shows the plan passed to ActionAgent. **Control flow** shows what started its work. The [saved graph](demo-data/ansible-016-flow.json) contains 288 inferred links. Select a relationship to compare its rationale with both messages. Press Esc to return to the list.
 
-Open **HTIR flow graph** to inspect dependencies. Under **Fix proposal**, review the suggested direction. For a trace from your own agent, bind its source directory before requesting a file-level suggestion. TraceSpider leaves the source files unchanged.
+**Try a live diagnosis.** [Connect a model](#model-configuration), return to **Steps** and select **Locate root cause step**. Only the step list scrolls to the prediction. Choose **Analyze step N** and follow the numbered evidence links. Does the explanation account for the difference between resolving delegation in `run()` and resolving it inside `_execute()`? The prediction may vary.
+
+Review **Fix proposal** for guidance. For your own agent, bind its source directory to request a file-level suggestion. TraceSpider leaves the source files unchanged.
 
 ## Model Configuration
 

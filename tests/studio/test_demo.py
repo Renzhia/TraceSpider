@@ -1,5 +1,8 @@
 from m1_local.cli import _demo_data_dir
+from m1_local.studio.app import tree_order
+from m1_local.studio.steps import build_steps
 from m1_local.studio.store import StudioStore
+from m1_local.studio.trace_longtraj import LongTrajInference
 
 
 def test_demo_imports_once(tmp_path):
@@ -9,9 +12,28 @@ def test_demo_imports_once(tmp_path):
         try:
             runs = store.list_runs()
             assert len(runs) == 1
-            assert "shipping-threshold" in runs[0]["workflow_name"]
+            assert "swe_bench_pro__016" in runs[0]["workflow_name"]
+            run_id = runs[0]["id"]
+            steps = build_steps(tree_order(store.spans(run_id)))
+            assert [s["step"] for s in steps] == list(range(250))
+            graph = LongTrajInference(tmp_path / "htir-longtraj").status(run_id, steps)["result"]
+            assert graph["origin"] == "imported" and graph["edge_count"] == 288
+            assert {link["kind"] for link in graph["links"]
+                    if link["from"] == steps[49]["span_id"] and link["to"] == steps[50]["span_id"]
+                    } == {"control", "data"}
         finally:
             store.close()
+
+
+def test_demo_respects_deletion(tmp_path):
+    _demo_data_dir(tmp_path)
+    store = StudioStore(tmp_path / "studio.sqlite")
+    try:
+        assert store.delete_external_run(store.list_runs()[0]["id"])
+        _demo_data_dir(tmp_path)
+        assert not store.list_runs()
+    finally:
+        store.close()
 
 
 def test_configure_bundled_engines(tmp_path, monkeypatch, capsys):

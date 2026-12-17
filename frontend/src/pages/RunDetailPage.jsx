@@ -125,7 +125,7 @@ export default function RunDetailPage({ runId }) {
           <h1 className="row">
             {displayTraceName(run.workflow_name || run.integration, external ? "Imported trace" : "Workflow run")} <Status value={run.status} />
             <a className="badge badge-accent" href={`#/harness/${runId}`}
-              title="Explore relationships between steps">HTIR flow graph ↗</a>
+              title="Explore relationships between steps">Flow graph ↗</a>
           </h1>
           {task && <p className="run-task-preview muted">{task}</p>}
           <div className="row" style={{ fontSize: 12.5 }}>

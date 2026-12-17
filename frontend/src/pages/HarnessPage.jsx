@@ -288,7 +288,7 @@ export default function HarnessPage({ runId }) {
       <header className="page-head">
         <div>
           <a className="trace-back" href={"#/runs/" + runId}>← Back to run</a>
-          <h1>HTIR flow graph</h1>
+          <h1>Flow graph</h1>
           <p className="trace-name">{displayTraceName(trace.trace_name, "Execution trace")}</p>
         </div>
         {root && <a className="trace-root-link" href={runUrl(runId, root, counts)}>

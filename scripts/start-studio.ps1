@@ -9,7 +9,7 @@ if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyCon
 }
 $LaunchArgs = @('-m', 'm1_local.cli', 'studio', '--port', "$Port")
 if ($DataDir) { $LaunchArgs += @('--data-dir', $DataDir) }
-if ($Demo) { $LaunchArgs += @('--demo') }  # synthetic shipping example
+if ($Demo) { $LaunchArgs += @('--demo') }  # Ansible handoff example
 Write-Output "TraceSpider: http://127.0.0.1:$Port"
 Set-Location $ProjectRoot
 & $Python @LaunchArgs

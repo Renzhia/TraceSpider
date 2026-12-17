@@ -17,7 +17,7 @@ def test_analysis_without_agent_engine(tmp_path, monkeypatch):
     monkeypatch.setenv("LONGTRAJ_CONFIG", str(config))
     monkeypatch.setenv("LONGTRAJ_CACHE", str(tmp_path / "cache"))
     monkeypatch.setenv("LONGTRAJ_TRACES", str(tmp_path / "traces"))
-    sample = Path(__file__).resolve().parents[2] / "demo-data" / "shipping.json"
+    sample = Path(__file__).resolve().parents[1] / "fixtures" / "shipping.json"
     with TestClient(app.create_app(tmp_path), base_url="http://127.0.0.1:8100") as client:
         meta = client.get("/api/meta").json()
         assert not meta["local_execution"]

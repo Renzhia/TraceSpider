@@ -14,13 +14,17 @@ cd TraceSpider
 uv run --locked tracespider studio --demo
 ```
 
-打开 [External traces](http://127.0.0.1:8100/#/traces)，选择 **shipping-threshold → Steps**。问题是“订单刚好 50 美元，能否免运费？”第 2 步给出的规则包含 50 美元，第 3 步使用了严格大于，第 5 步给出了错误答复。点击第 3 步，可以对照原始消息和数据集标注。查看示例无需密钥。
+打开 [External traces](http://127.0.0.1:8100/#/traces)，选择 **swe_bench_pro__016 → Steps**。这条 Ansible 轨迹有 250 步。最后一步说测试全部通过，为什么补丁仍有问题？无需配置模型，就可以沿着消息和依赖图倒查。
+
+1. 先看第 **249** 步的成功报告和第 **231** 步的评审。评审确认代码在循环前处理了委派，但这个执行位置是否合适？
+2. 对照第 **110** 步的代码和第 **49** 步的交接。执行智能体按计划在 `TaskExecutor.run()` 里处理委派，这让只调用 `run()` 的路径也会执行这段逻辑。
+3. 打开 **Flow graph → LongTraj**，在 **Focus** 的 **Step or action** 中输入 `49` 并回车。在 **Relationships** 中依次查看两条 **S49 → S50** 关系（按 Esc 返回列表），查看传递的方案（**Data flow**）和触发执行的交接（**Control flow**）。演示已载入 288 条推断关系，无需点击 **Run LongTraj**。
 
 按 Ctrl+C 停止服务。保留 `--demo` 会继续使用 `data/studio-demo/`。启动时去掉它即可切换到独立的 `data/studio/`。若端口占用，可加 `--port 8101`，并把浏览器地址里的端口一并改为 8101。
 
 ## 导入自己的轨迹
 
-1. 打开 **External traces → Import traces**，选择文件并点击 **Import file**。支持 OpenTelemetry 导出、Codex 会话、LongRCA 等消息轨迹。可以用[示例文件](demo-data/shipping.json)了解 JSON 结构。
+1. 打开 **External traces → Import traces**，选择文件并点击 **Import file**。支持 OpenTelemetry 导出、Codex 会话、LongRCA 等消息轨迹。可以用[示例文件](demo-data/ansible-016.json)了解 JSON 结构。
 2. 用任务内容或名称搜索记录，点击进入详情。**Graph** 查看执行结构，**Timeline** 查看耗时，**Steps** 查看消息与工具结果，**Run input/output** 查看完整输入输出。
 3. 需要实时接收时，展开 **Set up live traces**，将发送端的 OTLP/HTTP traces 地址设为 `http://127.0.0.1:8100/v1/traces`。也可以在 **Settings → Trace collection** 复制当前地址。
 
@@ -45,7 +49,7 @@ uv run tracespider studio
 
 - **单步标记**　在 **Steps** 选中一步，填写标记来源和可选备注，点击 **Mark step N**。使用相同来源选中该步，点击 **Remove mark** 即可移除。建议用独立的来源名区分人工判断和模型结果。
 - **批量导入**　先导入对应的 LongRCA 轨迹，再展开 **Import step marks**。选择 JSON 数组文件，设置 **Mark as**，点击 **Import marks**。例如 `[{"question_ID":"case-01","step":15,"note":"检查工具返回值"}]`。编号必须与原记录一致。
-- **删除与重导**　在 **External traces** 找到记录，点击 **Delete → Delete trace**。删除会清除当前工作区中这条轨迹及关联标记、分析和修复记录，保留原始输入文件。分析任务运行时需等它结束。重新演示时，再用 **Import file** 导入同一文件。
+- **删除与重导**　在 **External traces** 找到记录，点击 **Delete → Delete trace**。删除会清除当前工作区中这条轨迹及关联标记、分析和修复记录，保留原始输入文件。分析任务运行时需等它结束。删除后重启不会自动恢复。重新演示时，用 **Import file** 导入[轨迹](demo-data/ansible-016.json)，再到 **Flow graph → LongTraj → Import LongTraj result** 导入[配套流图](demo-data/ansible-016-flow.json)。
 
 ## 按需安装
 
