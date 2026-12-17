@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 from .tasks import Registry
 
 if TYPE_CHECKING:
-    from .trace_longtraj import LongTrajInference as TraceInference
+    from .trace_longtraj import LongTrajInference
 
 logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[3]
@@ -254,7 +254,7 @@ def _locate(engine: Any, request: dict[str, Any]) -> tuple[dict[str, Any], str, 
 
 
 def _run_task(task: dict[str, Any], store: Any, run_id: str, steps: list[dict[str, Any]],
-              request: dict[str, Any], dry_run: bool, trace_inference: TraceInference | None,
+              request: dict[str, Any], dry_run: bool, trace_inference: LongTrajInference | None,
               model_options: dict[str, str]) -> None:
     try:
         from ..longtraj.integration import AttributionEngine
@@ -314,7 +314,7 @@ def _run_task(task: dict[str, Any], store: Any, run_id: str, steps: list[dict[st
 
 def start(store: Any, run_id: str, steps: list[dict[str, Any]], task_text: str, *,
           source: str | None = None, dry_run: bool = False,
-          trace_inference: TraceInference | None = None,
+          trace_inference: LongTrajInference | None = None,
           model_options: dict[str, str] | None = None,
           checkpoint_states: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     model_options = model_options or {}

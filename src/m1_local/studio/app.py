@@ -5,7 +5,7 @@ import json
 
 import os
 import secrets
-from contextlib import ExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
@@ -21,7 +21,6 @@ from . import checkpoint_fork
 from . import fixer
 from . import localizer, model_settings
 from . import trace_links
-from .trace_inference import TraceInference
 from .trace_longtraj import LongTrajInference
 from .connected import ConnectedService, connector_error_status
 from .connectors import CONNECTOR_KINDS, PROTOCOL_VERSION, ConnectorConflict, ConnectorError, ConnectorNotFound
@@ -217,7 +216,6 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
             return {"model": provider.default_model, "base_url": provider.base_url, "api_key": provider.api_key or ""}
         return {"model": choice["model"]} if choice.get("model") else {}
 
-    trace_inference = TraceInference(data_dir / "htir-experiments")
     longtraj_inference = LongTrajInference(data_dir / "htir-longtraj", model_options=localization_options)
     token = secrets.token_urlsafe(32)
     build = capture_build_info("studio")
@@ -663,24 +661,7 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
             raise HTTPException(404, "no such fix task") from None
 
     # ----------------------------------------------------------------- Trace Flow
-    @app.get("/api/runs/{run_id}/htir")
-    async def run_htir(run_id: str) -> JSONResponse:
-        """Evidence-linked execution steps from the run's recorded spans."""
-        run = _run(run_id)
-        spans = tree_order(store.spans(run_id))
-        steps = build_steps(spans)
-        if not steps:
-            raise HTTPException(400, "this run has no steps to project")
-        analyses = store.analyses(run_id)
-        latest = (analyses[-1] if analyses else {}) or {}
-        data = trace_links.project_trace_links(
-            steps, spans, marks=store.step_marks(run_id),
-            analysis=analyzer.derived(latest.get("result") or {}),
-            workflow=run.get("definition") if run["origin"] == "studio" else None,
-        )
-        trace_name = run["workflow_name"] or run["integration"] or run_id
-        return JSONResponse(content={**data, "trace_name": trace_name}, headers={"Cache-Control": "no-store"})
-
+    @app.get("/api/runs/{run_id}/htir", include_in_schema=False)
     @app.get("/api/runs/{run_id}/trace-flow")
     async def run_trace_flow(run_id: str) -> JSONResponse:
         """Read the saved relationships and their original execution steps."""
@@ -702,33 +683,17 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
         }
         return JSONResponse(content=data, headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/runs/{run_id}/htir/longtraj", include_in_schema=False)
     @app.get("/api/runs/{run_id}/htir/inference")
-    async def htir_inference_status(run_id: str) -> JSONResponse:
+    async def htir_inference_status(run_id: str, summary: bool = False) -> JSONResponse:
         _run(run_id)
-        spans = tree_order(store.spans(run_id))
-        return JSONResponse(content=trace_inference.status(run_id, build_steps(spans), spans),
+        steps = build_steps(tree_order(store.spans(run_id)))
+        return JSONResponse(content=longtraj_inference.status(run_id, steps, summary=summary),
                             headers={"Cache-Control": "no-store"})
 
+    @app.post("/api/runs/{run_id}/htir/longtraj", status_code=202, include_in_schema=False)
     @app.post("/api/runs/{run_id}/htir/inference", status_code=202)
     async def start_htir_inference(run_id: str) -> dict[str, Any]:
-        _run(run_id)
-        steps = build_steps(tree_order(store.spans(run_id)))
-        try:
-            return trace_inference.start(run_id, steps)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        except RuntimeError as exc:
-            raise HTTPException(409, str(exc)) from exc
-
-
-    @app.get("/api/runs/{run_id}/htir/longtraj")
-    async def htir_longtraj_status(run_id: str, summary: bool = False) -> JSONResponse:
-        _run(run_id)
-        steps = build_steps(tree_order(store.spans(run_id)))
-        return JSONResponse(content=longtraj_inference.status(run_id, steps, summary=summary), headers={"Cache-Control": "no-store"})
-
-    @app.post("/api/runs/{run_id}/htir/longtraj", status_code=202)
-    async def start_htir_longtraj(run_id: str) -> dict[str, Any]:
         _run(run_id)
         steps = build_steps(tree_order(store.spans(run_id)))
         try:
@@ -738,9 +703,9 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
 
-    @app.post("/api/runs/{run_id}/htir/inference/import", include_in_schema=False)
-    @app.post("/api/runs/{run_id}/htir/longtraj/import")
-    async def import_htir_longtraj(run_id: str, body: TraceFileBody) -> dict[str, Any]:
+    @app.post("/api/runs/{run_id}/htir/longtraj/import", include_in_schema=False)
+    @app.post("/api/runs/{run_id}/htir/inference/import")
+    async def import_htir_inference(run_id: str, body: TraceFileBody) -> dict[str, Any]:
         _run(run_id)
         spans = tree_order(store.spans(run_id))
         task_id = next((tag for span in spans if (tag := (span.get("attributes") or {}).get("dataset.question_ID"))),
@@ -945,12 +910,10 @@ def create_app(data_dir: Path | None = None, *, port: int = 8100, seed_demo: boo
         if run["origin"] != "external":
             raise HTTPException(409, "Only external traces can be deleted here.")
         registries = (localizer.task_registry, analyzer.task_registry, fixer.task_registry,
-                      trace_inference.tasks, longtraj_inference.tasks)
+                      longtraj_inference.tasks)
         if any(registry.has_running(run_id) for registry in registries):
             raise HTTPException(409, "Wait for the trace analysis to finish, then try deleting again.")
-        with ExitStack() as reports:
-            reports.enter_context(trace_inference.remove_saved_result(run_id))
-            reports.enter_context(longtraj_inference.remove_saved_result(run_id))
+        with longtraj_inference.remove_saved_result(run_id):
             if not store.delete_external_run(run_id):
                 raise HTTPException(404, "trace not found")
         for registry in registries:

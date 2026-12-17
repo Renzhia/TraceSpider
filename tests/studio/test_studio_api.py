@@ -276,6 +276,9 @@ def test_delete_external_trace_then_import_the_same_file(client, tmp_path, monke
     })})
     assert imported_graph.is_success, imported_graph.text
     report = tmp_path / "htir-longtraj" / f"{sha256(run_id.encode()).hexdigest()}.json"
+    legacy = tmp_path / "htir-experiments" / report.name
+    legacy.parent.mkdir(exist_ok=True)
+    legacy.write_text('{"links":[]}')
     saved_graph = client.get(graph_path).json()["links"]
     assert len(saved_graph) == 1
 
@@ -288,12 +291,13 @@ def test_delete_external_trace_then_import_the_same_file(client, tmp_path, monke
             patch.setattr(store, "delete_external_run", lambda _run_id: False)
             assert client.delete(path).status_code == 404
             assert client.get(graph_path).json()["links"] == saved_graph
+            assert legacy.is_file()
 
         assert client.delete(path).status_code == 204
         assert client.get(f"/api/runs/{run_id}").status_code == 404
         assert client.get(f"/api/runs/{other_id}").status_code == 200
         assert client.delete(path).status_code == 404
-        assert not report.exists()
+        assert not report.exists() and not legacy.exists()
         assert not analyzer.recent(run_id)
         assert not store.spans(run_id)
         assert not store.step_marks(run_id)

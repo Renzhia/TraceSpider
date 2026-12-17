@@ -14,7 +14,7 @@ When an agent gives a wrong answer, which decision first sent it off course? Tra
 | Trace analysis | Import OpenTelemetry exports, Codex sessions or message histories such as LongRCA. Inspect numbered steps, tool results and timing. |
 | Failure attribution | Use the bundled LongTraj engine to identify a candidate step. Check its prediction against the original messages and your own marks. |
 | Root cause diagnosis | Explain a located step or let the model choose a step. Follow the evidence chain back to the trace. |
-| Dependency graphs | Explore data and control flow using rules, model inference or LongTraj. |
+| Dependency graphs | Follow data and control links in the LongTraj graph saved during localization. Inspect the original messages behind each link. |
 | Repair guidance | Review the direction suggested by HarnessFix. Bind a source directory to request a scoped change for review. |
 | Agent debugging | Connect a LangGraph executor, pause and resume runs, replay a checkpoint, or fork with edits and compare outputs. |
 
@@ -56,9 +56,9 @@ On Windows use `py -3.11 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` for t
 | 110 · ActionAgent | The edit resolves delegation in `TaskExecutor.run()`, before `_get_loop_items()`. This also affects callers that only enter `run()`. |
 | 49 · DiagnostAgent | The handoff already specifies that order. The executor followed the plan. |
 
-**Inspect the handoff without an API key.** Open **View Trace Flow → LongTraj**. In **Focus**, enter `49` in **Step or action** and press Enter. Check both **S49 → S50** arrows. **Data flow** shows the plan passed to ActionAgent. **Control flow** shows what started its work. The [saved graph](demo-data/ansible-016-flow.json) contains 288 inferred links. Select a relationship to compare its rationale with both messages. Press Esc to return to the list.
+**Inspect the handoff without an API key.** Open **View Trace Flow**. Switch from **Overview** to **Focus**, enter `49` in **Step or action** and press Enter. Check both **S49 → S50** arrows. **Data flow** shows the plan passed to ActionAgent. **Control flow** shows what started its work. The [saved graph](demo-data/ansible-016-flow.json) contains 288 inferred links. Select a relationship and expand **Step excerpts** to compare the model’s explanation with both messages. Press Esc to return to the list.
 
-**Try a live diagnosis.** [Connect a model](#model-configuration), return to **Steps** and select **Locate root cause step**. Only the step list scrolls to the prediction. **View Trace Flow** beside the result opens that step. Localization can make additional model requests to prepare a missing graph. Choose **Analyze step N** and follow the numbered evidence links. Does the explanation account for the difference between resolving delegation in `run()` and resolving it inside `_execute()`? The prediction may vary.
+**Try a live diagnosis.** [Connect a model](#model-configuration), return to **Steps** and select **Locate root cause step**. Only the step list scrolls to the prediction. **View Trace Flow** beside the result opens that step. For this handoff trace, LongTraj reuses the complete saved graph. If it is missing or incomplete, localization can make additional model requests to build it. Opening Trace Flow only reads saved results. Choose **Analyze step N** and follow the numbered evidence links. Does the explanation account for the difference between resolving delegation in `run()` and resolving it inside `_execute()`? The prediction may vary.
 
 Review **Fix proposal** for guidance. On a forkable run, **Suggest checkpoint fork** proposes one state change. Review it before starting a separate run. For your own agent, bind its source directory to request a file-level suggestion. TraceSpider leaves the source files unchanged.
 

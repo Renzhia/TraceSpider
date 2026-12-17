@@ -7,7 +7,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -168,9 +168,17 @@ class LongTrajInference:
     def remove_saved_result(self, run_id: str) -> Iterator[None]:
         """Stage the saved graph and restore it if deleting the trace fails."""
         path = self._file(run_id)
-        if not path.is_file():
+        # Older workspaces may still contain a separate report for the same trace.
+        legacy = self.directory.parent / "htir-experiments" / path.name
+        with ExitStack() as cleanup:
+            for report in (path, legacy):
+                if report.is_file():
+                    cleanup.enter_context(self._stage_report(report))
             yield
-            return
+
+    @staticmethod
+    @contextmanager
+    def _stage_report(path: Path) -> Iterator[None]:
         with TemporaryDirectory(dir=path.parent, ignore_cleanup_errors=True) as folder:
             staged = path.replace(Path(folder) / path.name)
             try:

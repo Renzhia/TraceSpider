@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from m1_local.longtraj.config import load_config
-from m1_local.studio import app, analyzer, fixer, localizer, trace_inference
+from m1_local.studio import app, analyzer, fixer, localizer
 
 API = "/api/settings/analysis"
 MODEL = {"base_url": "https://provider.test/v1/chat/completions/", "model_name": "demo", "api_key": "fixture-only"}
@@ -36,7 +36,7 @@ def test_settings_roundtrip(settings):
     assert load_config(str(config))["api_key"] == MODEL["api_key"]
     for engine in (localizer, analyzer, fixer):
         assert engine.describe()["model"] == "updated"
-    assert trace_inference._model_settings() == ("updated", None)
+    assert client.get("/api/localize/info").json()["model"] == "updated"
 
 
 def test_nested_settings_and_replacement(settings):

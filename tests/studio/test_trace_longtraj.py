@@ -7,7 +7,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from m1_local.studio import app as app_module, trace_longtraj as trace_inference
+from m1_local.studio import app as app_module, trace_longtraj
 
 BASE = "http://127.0.0.1:8100"
 
@@ -136,6 +136,8 @@ def test_longtraj_import_preserves_types_and_positional_edges_across_restarts(tm
         assert [link["reason"] for link in result["links"]] == [edge["rationale"] for edge in artifact["flow"]["edges"]]
         assert len({link["id"] for link in result["links"]}) == 4
         assert client.get(path + "/longtraj?summary=true").json()["result"]["edge_count"] == 4
+        assert client.get(path + "/inference").json()["result"] == result
+        assert client.get(path).json()["links"] == result["links"]
         graph = client.get(_flow_url(path)).json()
         assert graph["steps"] == before["steps"] and graph["links"] == result["links"]
         assert graph["has_flow"]
@@ -194,7 +196,7 @@ def test_generic_localization_publishes_the_graph_it_used(tmp_path, monkeypatch,
         def __init__(self, **kwargs):
             pytest.fail("Standalone inference must not start after generic localization")
 
-    monkeypatch.setattr(trace_inference, "_client_class", lambda: UnexpectedClient)
+    monkeypatch.setattr(trace_longtraj, "_client_class", lambda: UnexpectedClient)
     with TestClient(app_module.create_app(tmp_path, seed_demo=False), base_url=BASE) as client:
         path = _trace(client, 4, terminates=True)
         graph = client.get(_flow_url(path)).json()
@@ -240,7 +242,7 @@ def test_episode_localization_reuses_or_starts_inference(tmp_path, monkeypatch, 
             assert release.wait(5)
             return {} if initial == "failed" and len(calls) == 1 else {"edges": [_edge(1, 2, "control")]}
 
-    monkeypatch.setattr(trace_inference, "_client_class", lambda: Model)
+    monkeypatch.setattr(trace_longtraj, "_client_class", lambda: Model)
     config = tmp_path / "htir-longtraj" / "model-config.json"
     config.parent.mkdir()
     config.write_text(json.dumps({"model_name": "graph-model"}))
@@ -319,7 +321,7 @@ def test_longtraj_run_uses_native_windows_and_leaves_native_links_unfiltered(tmp
                 return {}
             return {"edges": [_edge(1, 2, "data"), _edge(0, 3, "control"), _edge(1, 3, "control")]}
 
-    monkeypatch.setattr(trace_inference, "_client_class", lambda: Model)
+    monkeypatch.setattr(trace_longtraj, "_client_class", lambda: Model)
     with TestClient(app_module.create_app(tmp_path, seed_demo=False), base_url=BASE) as client:
         path = _trace(client, 21)
         graph = client.get(_flow_url(path)).json()

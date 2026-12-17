@@ -41,19 +41,15 @@
 
 分析完成后先读摘要，再看原因说明、受影响的组件和 **Root-cause chain**。点击链中的步号可以回到对应消息。重点核查当时能看到的输入、实际做出的决定，以及下一步是否使用了这个结果。
 
-## 4. 用依赖图核查证据
+## 4. 在 Trace Flow 中核查证据
 
-点击运行详情中的 **View Trace Flow**。从标题进入时默认显示 **Overview**。从定位结果旁的同名链接进入时，**Focus** 直接显示根因步附近的关系。选择连线查看依据，区分数据传递和控制触发。两个步骤在时间上相邻，不能单独证明它们存在因果关系。
+Trace Flow 只展示 LongTraj 为当前轨迹保存的数据流和控制流。打开视图不会调用模型。如果还没有对应的流图，页面会保留原始步骤并提示先定位。返回 **Steps**，点击 **Locate root cause step** 即可准备流图。
 
-| 来源 | 用法 | 适用场景 |
-| --- | --- | --- |
-| **Rule-based** | 根据轨迹可见内容和规则生成关系，无需模型 | 检查工具调用、结果和上下文复用 |
-| **Model-inferred** | 点击 **Run inference**，由模型推断关系并结合轨迹证据检查 | 追踪用不同措辞转述的信息 |
-| **LongTraj** | 默认视图。点击 **Run LongTraj**，或用 **Import LongTraj result** 导入同一轨迹的报告 | 对照 LongTraj 提取的数据流和控制流 |
+- 从运行标题旁的 **View Trace Flow** 进入 **Overview**，查看整条轨迹。点击步骤切换到 **Focus**。
+- 从定位结果旁的 **View Trace Flow** 进入 **Focus**，直接查看根因步的上下游关系。点击 **Expand** 可多查看一层。
+- 在 **Relationships** 中选择一条连线，阅读 **Model explanation**，展开 **Step excerpts** 核对两端原始消息。按 Esc 返回关系列表。
 
-演示已载入 [LongTraj 流图](../demo-data/ansible-016-flow.json)。选择 **LongTraj → Focus**，在 **Step or action** 输入 `49` 并回车。第 48 步的工具输出是方案的输入。第 49 步既向第 50 步传递了方案，又触发了执行。分别查看 **Data flow** 和 **Control flow**，再回到第 110 步核对实际修改。
-
-LongTraj 的 **Overview** 默认展示整条轨迹。点击 **Show nearby links** 可缩小到选中步骤附近两层关系，点击 **Show all links** 恢复全图。选择连线后，展开 **Step excerpts** 对照原消息。图中的推断需要原消息支持，不能直接替代根因结论。
+演示已载入 [LongTraj 流图](../demo-data/ansible-016-flow.json)。在 **Focus** 的 **Step or action** 中输入 `49` 并回车。第 48 步的工具输出是方案的输入。第 49 步向第 50 步传递方案（**Data flow**），同时触发执行（**Control flow**）。再回到第 110 步，检查实际修改是否遵循了这个方案。连线表示模型推断的依赖，判断根因还需要核对原始证据。
 
 ## 5. 从分析到修复建议
 
